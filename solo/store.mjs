@@ -5,6 +5,7 @@ import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {applyMission,accountingView} from './mission-accounting.mjs';
 import {applyBattle} from './battle-accounting.mjs';
+import {initRecordBot} from './record-bot.mjs';
 export class Store {
   constructor(connectionString){this.pool=new pg.Pool({connectionString,max:2,idleTimeoutMillis:10000,connectionTimeoutMillis:15000});this.cache=new Map();this.revision=Date.now();this.owner=randomUUID();this.bjId='2ahgo1203';this.root=this;this.pool.on('error',e=>{this.error=e.message;});}
   scope(bjId){const s=Object.create(this);s.bjId=bjId;s.root=this.root;return s;}
@@ -29,6 +30,8 @@ export class Store {
     await applyScreenshotCorrection(this.pool);
     await applyVodScreenshotCorrection(this.pool);
     await applyNovemberScreenshotCorrection(this.pool);
+    try { await initRecordBot(this.pool); }
+    catch (error) { this.recordBotError = error.message; console.error('전적 자동답변 저장소 준비 실패:', error); }
     return(await this.pool.query('SELECT enabled FROM solo_archive.settings WHERE id=1')).rows[0].enabled;}
   async lease(){if(this.bjId==='2ahgo1203')return(await this.pool.query(`INSERT INTO solo_archive.lease VALUES(1,$1,now()+interval '90 seconds') ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE solo_archive.lease.owner=$1 OR solo_archive.lease.expires_at<now() RETURNING owner`,[this.owner])).rowCount===1;return(await this.pool.query(`INSERT INTO solo_archive.target_leases VALUES($1,$2,now()+interval '90 seconds') ON CONFLICT(bj_id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE solo_archive.target_leases.owner=$2 OR solo_archive.target_leases.expires_at<now() RETURNING owner`,[this.bjId,this.owner])).rowCount===1;}
   async release(){if(this.bjId==='2ahgo1203')await this.pool.query('UPDATE solo_archive.lease SET expires_at=now() WHERE owner=$1',[this.owner]);else await this.pool.query('UPDATE solo_archive.target_leases SET expires_at=now() WHERE bj_id=$1 AND owner=$2',[this.bjId,this.owner]);}

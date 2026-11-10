@@ -1,0 +1,12 @@
+<!doctype html>
+<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>이아깽 전적 자동답변 · 방송기록</title><link rel="stylesheet" href="/solo/record-bot.css"></head><body>
+<header><a href="/solo/">← 방송기록</a><strong>이아깽 전적 자동답변</strong><span>2ahgo1203 방송 전용</span></header>
+<main>
+  <section class="notice"><h1>전적 자동답변 관리</h1><p>방송기록에 로그인하면 서버의 자동답변이 켜집니다. 답변은 사이트에 저장되며 컴퓨터를 꺼도 서버에서 계속 사용합니다.</p><p id="state" role="status">저장된 답변을 확인하는 중…</p></section>
+  <div class="grid"><section><h2>01 · 전적 가져오기</h2><p>EloBoard의 이아깽 선수 기록을 확인합니다. 사이트 조회가 실패하면 저장된 답변이 유지됩니다.</p><button id="refresh" type="button">최신 전적 가져오기</button><span id="fetched"></span><p>처음 옮길 때는 기존 확장 프로그램에서 저장한 답변을 내보내 가져오세요. 사이트에 이미 저장한 수동 답변은 유지됩니다.</p><label for="import-file">기존 답변 파일</label><input id="import-file" type="file" accept=".json,application/json"><button id="import" type="button" class="secondary">기존 답변 가져오기</button></section>
+  <section><h2>02 · !전적 답변</h2><div class="metrics"><div><b id="current">—</b><small>현재월 전적</small></div><div><b id="today">—</b><small>오늘 전적</small></div><div><b id="previous">—</b><small>전월 전적</small></div></div><pre id="preview">답변을 불러오는 중…</pre><label for="answer">답변 직접 수정</label><textarea id="answer" rows="8"></textarea><div class="actions"><button id="save-answer" type="button">수정 저장</button><button id="automatic" type="button" class="secondary">자동 생성 사용</button></div><p id="answer-mode"></p></section>
+  <section><h2>03 · 상대별 전체 전적</h2><p id="opponent-count"></p><div id="opponents" class="scroll"></div></section>
+  <section><h2>04 · 자동답변 직접 등록</h2><p>이벤트 경기처럼 EloBoard에 없는 답변은 맨 아래에 유지됩니다.</p><form id="manual-form"><label for="word">명령어</label><input id="word" placeholder="!이영호" maxlength="40" required><label for="manual-answer">답변 문구</label><textarea id="manual-answer" rows="4" maxlength="2000" required></textarea><label for="where">일치 방식</label><select id="where"><option value="equal">정확히 일치</option><option value="or">단어 포함</option></select><label class="check"><input id="manual-enabled" type="checkbox" checked> 등록과 동시에 켜기</label><button type="submit">수동 답변 저장</button></form><div id="manual-list"></div></section></div>
+  <section><h2>05 · 방송 채팅 연결</h2><p id="connection">서버 연결 상태를 확인하는 중…</p><label class="check"><input id="enabled" type="checkbox"> !전적과 상대별 답변 켜기</label><p>연결할 방송: 이아깽(2ahgo1203). 기존 전적 확장 프로그램을 같은 방송에서 켜 두면 답변이 중복될 수 있습니다.</p></section>
+</main><script src="/solo/record-bot.js" defer></script></body></html>

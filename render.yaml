@@ -17,5 +17,9 @@ services:
         sync: false
       - key: SPAWN_DIARY_ADMIN_PASSWORD
         sync: false
+      - key: SOOP_BOT_USER_ID
+        sync: false
+      - key: SOOP_BOT_PASSWORD
+        sync: false
       - key: TIER_ADMIN_REQUIRE_DATABASE
         value: "true"
