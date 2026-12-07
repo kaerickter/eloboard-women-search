@@ -1,15 +1,15 @@
 const $ = (id) => document.getElementById(id);
 const DEFAULT_NAME = "\uc774\uc544\uae7d";
-// 새 ELOBoard 선수 ID: 이아깽(기존 wr_id 780 → 현재 선수 ID 627)
 const DEFAULT_WR_ID = "627";
-const SEARCH_SESSION_KEY = "record-search-session-v2";
+const SEARCH_SESSION_KEY = "record-search-session-v3-local-iakkang-627";
 const state = {
   query: "",
   data: null,
   selectedYear: "",
   selectedMonth: "",
   requestId: 0,
-  activeController: null
+  activeController: null,
+  matchupRows: []
 };
 
 function saveSearchSession() {
@@ -37,10 +37,7 @@ function restoreSearchSession() {
     state.selectedYear = String(saved.selectedYear || "");
     state.selectedMonth = String(saved.selectedMonth || "");
     render(saved.data);
-    const isIakkang = cleanName(saved.name) === cleanName(DEFAULT_NAME);
-    setSearchState("success", isIakkang ? "이전 이아깽 검색 결과를 표시한 뒤 최신 전적을 확인합니다." : "이전에 보던 검색 결과를 복원했습니다.");
-    // 기존 화면은 즉시 유지하고, 이아깽만 뒤에서 ELOBoard 최신본을 조용히 확인합니다.
-    if (isIakkang) setTimeout(() => { load(DEFAULT_NAME, true, true).catch(() => {}); }, 0);
+    setSearchState("success", "이전에 보던 검색 결과를 복원했습니다.");
     return true;
   } catch {
     return false;
@@ -269,9 +266,8 @@ function periodStats(rows) {
   let wins = 0;
   let losses = 0;
   for (const row of rows) {
-    const result = matchOutcome(row);
-    if (result === "승") wins += 1;
-    else if (result === "패") losses += 1;
+    if (rowResult(row) === TXT.win) wins += 1;
+    else if (rowResult(row) === TXT.loss) losses += 1;
   }
   const games = wins + losses;
   const rate = games ? Math.round((wins / games) * 1000) / 10 : 0;
@@ -335,15 +331,20 @@ function resetResultPanels(message, className = "") {
   $("profileLink").innerHTML = "";
   $("playerChoices").innerHTML = "";
   $("profile").innerHTML = '<div class="empty ' + escapeHtml(className) + '">' + escapeHtml(message) + '</div>';
+  resetMatchupPanel();
 }
 
-// 새 ELOBoard는 승패 결과를 별도 값으로 제공합니다. 색상과 기간 통계는
-// 점수 증감이 아니라 이 결과값을 우선 사용해야 무승부·이관 경기에도 정확합니다.
-function matchOutcome(match) {
-  const result = String(match?.result || "").trim();
-  if (result === "승" || result === "패" || result === "무") return result;
-  const elo = Number(match?.elo || 0);
-  return elo > 0 ? "승" : elo < 0 ? "패" : "무";
+function rowResult(row) {
+  if (row?.result === TXT.win || row?.result === TXT.loss) return row.result;
+  return Number(row?.elo || 0) > 0 ? TXT.win : Number(row?.elo || 0) < 0 ? TXT.loss : "";
+}
+
+function resetMatchupPanel() {
+  if (!$('matchupPanel')) return;
+  $('matchupPanel').hidden = true;
+  $('matchupInput').value = '';
+  $('matchupSummary').innerHTML = '<p class="matchup-hint">상대 이름을 입력하면 전체 및 최근 90일 전적이 표시됩니다.</p>';
+  $('matchupRows').innerHTML = '';
 }
 
 function setSelectOptions(select, values, suffix) {
@@ -477,17 +478,21 @@ function renderProfile(data) {
   if (!state.query.trim() || !profile) {
     $("profileLink").innerHTML = "";
     if (cleanName(state.query) === cleanName(DEFAULT_NAME)) {
-      $("profile").innerHTML = '<div class="empty">선수 전적을 찾지 못했습니다.</div>';
+      $("profile").innerHTML = '<div class="empty">로컬 이아깽 전적 보관본을 불러오지 못했습니다.</div>';
     } else {
       $("profile").innerHTML = '<div class="empty">' + TXT.noProfile + '</div>';
     }
+    resetMatchupPanel();
     return;
   }
 
+  const isIakkang = cleanName(profile.name) === cleanName(DEFAULT_NAME) && String(profile.wrId) === DEFAULT_WR_ID;
   const profileUrl = safeExternalUrl(profile.url);
-  $("profileLink").innerHTML = profileUrl
-    ? '<a class="detail-link" href="' + escapeHtml(profileUrl) + '" target="_blank" rel="noreferrer">' + TXT.profileOpen + '</a>'
-    : "";
+  $("profileLink").innerHTML = isIakkang
+    ? '<button id="recordEntryOpen" class="record-entry-open" type="button">＋ 전적 등록</button>'
+    : profileUrl
+      ? '<a class="detail-link" href="' + escapeHtml(profileUrl) + '" target="_blank" rel="noreferrer">' + TXT.profileOpen + '</a>'
+      : "";
   const cards = [
     profile.total ? [TXT.total, profile.total.games + TXT.gameWord, profile.total.wins + TXT.win + " " + profile.total.losses + TXT.loss + " \u00b7 " + profile.total.rate + "%"] : null,
     profile.women ? [TXT.women, profile.women.games + TXT.gameWord, profile.women.wins + TXT.win + " " + profile.women.losses + TXT.loss + " \u00b7 " + profile.women.rate + "%"] : null,
@@ -511,11 +516,11 @@ function renderProfile(data) {
     ? state.selectedYear + TXT.yearSuffix + " " + state.selectedMonth + TXT.monthSuffix + " " + TXT.profileMatches
     : TXT.profileMatches;
   const renderMatchRow = (match) => {
-    const result = matchOutcome(match);
-    const resultClass = result === "승" ? "result-win" : result === "패" ? "result-loss" : "";
-    const deltaClass = result === "승" ? "delta-plus" : result === "패" ? "delta-minus" : "";
-    const memo = escapeHtml(match.memo || "-");
-    return '<div class="profile-match ' + resultClass + '"><span data-label="날짜">' + match.date + '</span><strong data-label="상대">' + escapeHtml(match.opponent) + '</strong><span data-label="맵">' + escapeHtml(match.map) + '</span><span data-label="결과" class="' + deltaClass + '">' + escapeHtml(result) + '</span><span data-label="경기방식">' + escapeHtml(match.format) + '</span><span data-label="메모" class="profile-match-memo" title="' + memo + '">' + memo + '</span></div>';
+    const outcome = rowResult(match);
+    const resultClass = outcome === TXT.win ? "result-win" : "result-loss";
+    const event = [match.eventType, match.eventDetail, match.teamMatch].filter(Boolean).join(" · ");
+    const format = [match.format, match.setNumber ? match.setNumber + "세트" : ""].filter(Boolean).join(" · ");
+    return '<div class="profile-match ' + resultClass + '"><span data-label="날짜">' + escapeHtml(match.date) + '</span><strong data-label="상대">' + escapeHtml(match.opponent) + '</strong><span data-label="결과" class="match-result-text">' + escapeHtml(outcome || "미정") + '</span><span data-label="맵">' + escapeHtml(match.map || "미정") + '</span><span data-label="경기종류" class="profile-match-memo">' + escapeHtml(event || "미분류") + '</span><span data-label="경기방식·세트">' + escapeHtml(format || "미정") + '</span></div>';
   };
   const matchWindow = currentMatchWindow();
   const dayRows = selectedCurrentMonth()
@@ -531,55 +536,161 @@ function renderProfile(data) {
     ? dayGroup + otherRows.map(renderMatchRow).join("")
     : '<div class="empty">' + TXT.noData + '</div>';
 
-  const matchHeader = '<div class="profile-match profile-match-head"><span>날짜</span><span>상대</span><span>맵</span><span>결과</span><span>경기방식</span><span>메모</span></div>';
+  const matchHeader = '<div class="profile-match profile-match-head"><span>날짜</span><span>상대</span><span>결과</span><span>맵</span><span>경기종류·대진</span><span>경기방식·세트</span></div>';
 
-  $("profile").innerHTML = '<div class="profile-title"><div class="profile-identity">' + avatarMarkup(profile.name, profile.image) + '<div><strong>' + escapeHtml(profile.name) + '</strong><span>선수 ID=' + profile.wrId + '</span></div></div></div>' +
+  const iakkangControls = isIakkang ? '<div class="archive-status">로컬 저장 전적 ' + Number(profile.total?.games || profile.matches?.length || 0) + '경기 · 새 기록은 전적 등록에서 추가</div>' : '';
+  $("profile").innerHTML = '<div class="profile-title"><div class="profile-identity">' + avatarMarkup(profile.name, profile.image) + '<div><strong>' + escapeHtml(profile.name) + '</strong><span>wr_id=' + profile.wrId + '</span></div></div></div>' +
     '<div class="profile-cards">' + cards.map((card) => '<div class="profile-card"><span>' + card[0] + '</span><strong>' + card[1] + '</strong><small>' + card[2] + '</small></div>').join("") + '</div>' +
+    iakkangControls +
     most +
     '<div class="profile-section profile-period-section"><h3>' + periodTitle + '</h3><div class="profile-table">' + matchHeader + rows + '</div></div>';
   bindImageFallbacks($("profile"));
-  renderIakkangMatchupPanel(profile);
+  if (isIakkang) bindRecordEntryButton();
+  prepareMatchupPanel(profile);
 }
 
-function renderIakkangMatchupPanel(profile) {
-  const panel = $("iakkangMatchupPanel");
-  const input = $("iakkangOpponentInput");
-  const result = $("iakkangMatchupResult");
-  const title = $("iakkangMatchupTitle");
-  if (!panel || !input || !result) return;
-  panel.hidden = !profile?.wrId;
-  if (!profile?.wrId) return;
-  if (title) title.textContent = profile.name + " 상대전적";
-  let requestId = 0;
-  const render = async () => {
-    const query = cleanName(input.value);
-    if (!query) {
-      result.innerHTML = '상대 이름을 입력하면 전체전적과 최근 90일 전적을 표시합니다.';
-      return;
+function prepareMatchupPanel(profile) {
+  const panel = $("matchupPanel");
+  if (!panel) return;
+  const previousQuery = panel.hidden ? "" : $("matchupInput").value;
+  const enabled = profile && cleanName(profile.name) === cleanName(DEFAULT_NAME) && String(profile.wrId) === DEFAULT_WR_ID;
+  panel.hidden = !enabled;
+  if (enabled) {
+    state.matchupRows = Array.isArray(profile.matches) ? profile.matches : [];
+    $("matchupInput").value = previousQuery;
+    if (previousQuery) renderOpponentMatchup();
+    else {
+      $("matchupSummary").innerHTML = '<p class="matchup-hint">상대 이름을 입력하고 검색하면 저장된 전체 전적과 최근 90일 전적을 대조합니다.</p>';
+      $("matchupRows").innerHTML = "";
     }
-    const currentRequest = ++requestId;
-    result.innerHTML = '상대전적을 불러오는 중입니다.';
-    try {
-      const payload = await requestJson('/api/player-rival?player_id=' + encodeURIComponent(profile.wrId) + '&opponent=' + encodeURIComponent(input.value.trim()));
-      if (currentRequest !== requestId) return;
-      const overall = payload.overall;
-      const recent = payload.recent90 || { games: 0, wins: 0, losses: 0, rate: 0 };
-      if (!overall && !recent.games) {
-        result.innerHTML = '<div class="empty">해당 상대와의 전적을 찾지 못했습니다.</div>';
-        return;
-      }
-      const race = payload.opponentRace ? ' (' + escapeHtml(payload.opponentRace) + ')' : '';
-      const recordText = (record) => record ? record.games + '전 ' + record.wins + '승 ' + record.losses + '패 · ' + record.rate + '%' : '데이터 부족';
-      result.innerHTML = '<div class="iakkang-matchup-summary"><strong>' + escapeHtml(payload.opponentName) + race + '</strong></div>' +
-        '<div class="matchup-record-pairs"><div><span>전체전적</span><b>' + recordText(overall) + '</b></div><div><span>최근 90일</span><b>' + recordText(recent) + '</b></div></div>' +
-        (payload.recentMatches?.length ? '<div class="iakkang-matchup-list">' + payload.recentMatches.map((match) => { const matchResult = match.result || (Number(match.elo) > 0 ? '승' : Number(match.elo) < 0 ? '패' : '무'); const resultClass = matchResult === '승' ? 'delta-plus' : matchResult === '패' ? 'delta-minus' : ''; return '<div><span>' + escapeHtml(match.date) + '</span><span class="' + resultClass + '">' + escapeHtml(matchResult) + '</span><strong>' + escapeHtml(match.map || '-') + '</strong><small>' + escapeHtml(match.format || '-') + '</small></div>'; }).join("") + '</div>' : '');
-    } catch (error) {
-      if (currentRequest === requestId) result.innerHTML = '<div class="empty">' + escapeHtml(error.message || '상대전적을 불러오지 못했습니다.') + '</div>';
-    }
-  };
-  input.value = "";
-  input.oninput = render;
-  render();
+  } else {
+    state.matchupRows = [];
+  }
+}
+
+function resultSummary(rows) {
+  const wins = rows.filter((row) => rowResult(row) === TXT.win).length;
+  const losses = rows.filter((row) => rowResult(row) === TXT.loss).length;
+  const games = wins + losses;
+  return { wins, losses, games, rate: games ? Math.round(wins * 1000 / games) / 10 : 0 };
+}
+
+function renderOpponentMatchup() {
+  const query = cleanName($("matchupInput").value);
+  const allRows = state.matchupRows || [];
+  if (!query) {
+    $("matchupSummary").innerHTML = '<p class="matchup-hint">상대 이름을 입력해 주세요.</p>';
+    $("matchupRows").innerHTML = "";
+    return;
+  }
+  const names = [...new Set(allRows.map((row) => String(row.opponent || "").trim()).filter((name) => cleanName(name).includes(query)))];
+  const exact = names.find((name) => cleanName(name) === query);
+  if (!exact && names.length > 1) {
+    $("matchupSummary").innerHTML = '<p class="matchup-hint">이름이 겹칩니다. 선수 이름을 더 입력해 주세요: ' + names.slice(0, 8).map(escapeHtml).join(" · ") + '</p>';
+    $("matchupRows").innerHTML = "";
+    return;
+  }
+  if (!names.length) {
+    $("matchupSummary").innerHTML = '<p class="matchup-hint">저장된 전적에서 해당 상대를 찾지 못했습니다.</p>';
+    $("matchupRows").innerHTML = "";
+    return;
+  }
+  const opponent = exact || names[0];
+  const normalized = cleanName(opponent);
+  const matches = allRows.filter((row) => cleanName(row.opponent) === normalized);
+  const today = new Date();
+  const cutoff = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 89);
+  const recent = matches.filter((row) => {
+    const date = new Date(String(row.date || "") + "T00:00:00");
+    return !Number.isNaN(date.getTime()) && date >= cutoff && date <= today;
+  });
+  const all = resultSummary(matches), recentStats = resultSummary(recent);
+  const card = (label, stats) => '<div class="matchup-stat"><span>' + label + '</span><strong>' + stats.games + '전</strong><small>' + stats.wins + '승 ' + stats.losses + '패 · ' + stats.rate + '%</small></div>';
+  $("matchupSummary").innerHTML = '<div class="matchup-opponent-name">' + escapeHtml(opponent) + ' 상대전적</div><div class="matchup-stat-grid">' + card('전체', all) + card('최근 90일', recentStats) + '</div>';
+  const rows = matches.map((row) => {
+    const result = rowResult(row);
+    const team = [row.eventType, row.eventDetail, row.teamMatch].filter(Boolean).join(' · ');
+    const format = [row.format, row.setNumber ? row.setNumber + '세트' : ''].filter(Boolean).join(' · ');
+    return '<div class="matchup-match ' + (result === TXT.win ? 'result-win' : 'result-loss') + '"><time>' + escapeHtml(row.date) + '</time><b>' + escapeHtml(result || '미정') + '</b><span>' + escapeHtml(row.map || '맵 미정') + '</span><small>' + escapeHtml([team, format].filter(Boolean).join(' · ')) + '</small></div>';
+  }).join('');
+  $("matchupRows").innerHTML = rows || '<p class="matchup-hint">표시할 전적이 없습니다.</p>';
+}
+
+let recordEntryBound = false;
+let recordSetDrafts = [];
+function bindRecordEntryButton() {
+  const button = $("recordEntryOpen");
+  if (button) button.addEventListener("click", openRecordEntryDialog, { once: true });
+}
+
+function openRecordEntryDialog() {
+  const dialog = $("recordEntryDialog");
+  if (!dialog.open) {
+    const today = currentKoreaPeriod();
+    const now = new Date();
+    const localDate = new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    $("recordDate").value = localDate || today.year + "-" + today.month + "-01";
+    $("recordEntryStatus").textContent = "";
+    recordSetDrafts = [];
+    $("recordSetList").innerHTML = "";
+    renderRecordSets();
+    dialog.showModal();
+    $("recordOpponent").focus();
+  }
+}
+
+function captureRecordSets() {
+  recordSetDrafts = [...document.querySelectorAll(".record-set")].map((card) => ({
+    result: card.querySelector(".record-set-result").value,
+    map: card.querySelector(".record-set-map").value.trim(),
+    memo: card.querySelector(".record-set-memo").value.trim()
+  }));
+}
+
+function renderRecordSets() {
+  captureRecordSets();
+  const format = $("recordFormat").value;
+  const count = Number(format.match(/^\d+/)?.[0]) || 1;
+  const previous = recordSetDrafts;
+  $("recordSetList").innerHTML = Array.from({ length: count }, (_, index) => {
+    const draft = previous[index] || {};
+    return '<article class="record-set" data-set-number="' + (index + 1) + '"><h3>' + (count === 1 ? '단판' : (index + 1) + '세트') + '</h3><div class="record-set-fields"><label>승자<select class="record-set-result"><option value="">선택</option><option value="승" ' + (draft.result === '승' ? 'selected' : '') + '>이아깽 승</option><option value="패" ' + (draft.result === '패' ? 'selected' : '') + '>상대 승</option></select></label><label>맵<input class="record-set-map" maxlength="80" value="' + escapeHtml(draft.map || '') + '" placeholder="맵 이름"></label><label>세트 메모<input class="record-set-memo" maxlength="200" value="' + escapeHtml(draft.memo || '') + '" placeholder="선택 입력"></label></div></article>';
+  }).join('');
+}
+
+async function saveManualRecords(event) {
+  event.preventDefault();
+  captureRecordSets();
+  const opponent = $("recordOpponent").value.trim();
+  const sets = recordSetDrafts.map((row, index) => ({ ...row, setNumber: index + 1 })).filter((row) => row.result || row.map || row.memo);
+  if (!opponent) { $("recordEntryStatus").textContent = "상대 이름을 입력해 주세요."; return; }
+  if (!sets.length || sets.some((row) => !row.result || !row.map)) { $("recordEntryStatus").textContent = "기록할 세트마다 승자와 맵을 입력해 주세요."; return; }
+  const submit = $("recordEntrySave");
+  submit.disabled = true;
+  $("recordEntryStatus").textContent = "로컬 전적 DB에 저장하는 중…";
+  try {
+    const saved = await requestJson("/api/iakkang-records/manual", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        date: $("recordDate").value,
+        opponent,
+        opponentRace: $("recordOpponentRace").value,
+        eventType: $("recordEventType").value,
+        eventDetail: $("recordEventDetail").value.trim(),
+        teamMatch: $("recordTeamMatch").value.trim(),
+        matchFormat: $("recordFormat").value,
+        sets
+      })
+    });
+    $("recordEntryDialog").close();
+    setSearchState("success", saved.message || "전적을 저장했습니다.");
+    await search(false);
+  } catch (error) {
+    $("recordEntryStatus").textContent = error.message || "전적 저장에 실패했습니다.";
+  } finally {
+    submit.disabled = false;
+  }
 }
 
 function render(data) {
@@ -588,21 +699,19 @@ function render(data) {
   renderProfile(data);
 }
 
-async function load(name = "", refresh = false, silent = false) {
+async function load(name = "", refresh = false) {
   if (state.activeController) state.activeController.abort();
   const controller = new AbortController();
   state.activeController = controller;
   const requestId = state.requestId + 1;
   state.requestId = requestId;
   const pages = 10;
-  if (!silent) {
-    setSearchState("loading", refresh ? TXT.refreshing : TXT.loading);
-    resetResultPanels("검색 결과를 확인하고 있습니다.", "search-loading");
-  }
+  setSearchState("loading", refresh ? TXT.refreshing : TXT.loading);
+  resetResultPanels("검색 결과를 확인하고 있습니다.", "search-loading");
   const params = new URLSearchParams({ pages: String(pages) });
   if (name) params.set("name", name);
   if (refresh) params.set("refresh", "1");
-  if (cleanName(name) === cleanName(DEFAULT_NAME)) {
+  if (cleanName(name) === cleanName(DEFAULT_NAME) && !refresh) {
     params.set("profileOnly", "1");
     params.set("wr_id", DEFAULT_WR_ID);
   }
@@ -653,6 +762,15 @@ async function search(refresh = false) {
 
 $("searchButton").addEventListener("click", () => search(false));
 $("refreshButton").addEventListener("click", () => search(true));
+$("matchupSearchButton").addEventListener("click", renderOpponentMatchup);
+$("matchupInput").addEventListener("keydown", (event) => { if (event.key === "Enter") renderOpponentMatchup(); });
+$("recordFormat").addEventListener("change", renderRecordSets);
+$("recordEntryForm").addEventListener("submit", saveManualRecords);
+$("recordEntryClose").addEventListener("click", () => $("recordEntryDialog").close());
+$("recordEntryCancel").addEventListener("click", () => $("recordEntryDialog").close());
+$("recordEntryDialog").addEventListener("click", (event) => {
+  if (event.target === $("recordEntryDialog")) $("recordEntryDialog").close();
+});
 $("nameInput").addEventListener("keydown", (event) => { if (event.key === "Enter") search(false); });
 $("yearSelect").addEventListener("change", (event) => {
   state.selectedYear = event.target.value;
