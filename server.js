@@ -683,6 +683,16 @@ async function cachedProfileForName(name) {
     return null;
   }
 }
+async function supplementProfileFromSnapshot(profile) {
+  if (!profile || !String(profile.name || "").trim()) return profile;
+  const currentRows = Array.isArray(profile.matches) ? profile.matches : [];
+  const expectedGames = Number(profile.total?.games || 0);
+  if (currentRows.length && (!expectedGames || expectedGames <= currentRows.length + 10)) return profile;
+  const snapshot = await cachedProfileForName(profile.name);
+  if (!snapshot?.matches?.length || snapshot.matches.length <= currentRows.length) return profile;
+  const matches = mergeProfileRows(snapshot.matches, currentRows);
+  return { ...profile, matches, recent30: inferRecent30(matches), cached: true, stale: true };
+}
 function normalizeSoopName(name) {
   return normalizePlayerName(name)
     .replace(/^(?:bj|af|soop)+/i, "")
@@ -916,12 +926,23 @@ async function searchMenPlayerDirect(name) {
 
 async function searchAllPlayerCandidates(name, force = false) {
   let womenPlayers = [];
+  let womenSearchCompleted = false;
   try {
     womenPlayers = await searchPlayerCandidates(name);
+    womenSearchCompleted = true;
   } catch (error) {
     if (!force) console.warn("Women player search failed; trying men search:", error.message);
   }
   if (womenPlayers.length) return womenPlayers;
+  if (womenSearchCompleted && normalizeName(name).length >= 2) {
+    try {
+      const womenIndexMatches = findPlayers(name, [], await loadPlayerIndex(force))
+        .map((player) => ({ ...player, division: "women" }));
+      if (womenIndexMatches.length) return womenIndexMatches;
+    } catch (error) {
+      if (!force) console.warn("Women player index unavailable; continuing with other sources:", error.message);
+    }
+  }
   let direct = [];
   try {
     direct = await searchMenPlayerDirect(name);
@@ -1439,8 +1460,9 @@ async function loadProfile(wrId, force = false) {
       const womenRows = await fetchWomenRecordRows(profile.name, profile.url);
       profile.matches = mergeProfileRows(womenRows, profile.matches);
       profile.recent30 = inferRecent30(profile.matches);
+      Object.assign(profile, await supplementProfileFromSnapshot(profile));
       profileCache.set(cacheKey, { cacheTime: Date.now(), profile });
-      void rememberProfileSnapshot(profile);
+      if (profile.matches.length) void rememberProfileSnapshot(profile);
       return profile;
     } catch (error) {
       if (cached?.profile) return { ...cached.profile, stale: true };
@@ -1495,8 +1517,9 @@ async function loadMenProfile(wrId, force = false, playerName = "") {
         profile.matches = mergeProfileRows(profile.matches);
       }
       profile.recent30 = inferRecent30(profile.matches);
+      Object.assign(profile, await supplementProfileFromSnapshot(profile));
       profileCache.set(cacheKey, { cacheTime: Date.now(), profile });
-      void rememberProfileSnapshot(profile);
+      if (profile.matches.length) void rememberProfileSnapshot(profile);
       return profile;
     } catch (error) {
       if (cached?.profile) return { ...cached.profile, stale: true };
@@ -3783,9 +3806,6 @@ const server = http.createServer(async (req, res) => {
       let profile = null;
       if (query) {
         players = findPlayers(query, data.matches, indexedPlayers);
-        if (!players.length && !force) {
-          players = await searchAllPlayerCandidates(query, true);
-        }
         const selected = requestedWrId ? players.find((player) => player.wrId === requestedWrId) || { wrId: requestedWrId } : players[0];
         if (selected?.wrId) {
           profile = selected.division === "men" || /\/men\//i.test(String(selected.url || ""))
