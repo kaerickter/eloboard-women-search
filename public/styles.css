@@ -65,3 +65,63 @@
   .profile-period-section .profile-match{grid-template-columns:1fr}
   .profile-period-section .profile-match > :first-child{white-space:nowrap}
 }
+
+/* 전적 등록 팝업: 날짜/방식/상대 → 승자 → 맵 순서 */
+.record-entry-dialog{font-size:21px}
+.record-entry-dialog form{padding:34px}
+.record-dialog-head{margin-bottom:22px}
+.record-dialog-head h2{font-size:42px}
+.record-dialog-head .analysis-kicker{font-size:16px}
+.record-dialog-close{width:58px;height:58px;font-size:38px}
+.record-dialog-fields{grid-template-columns:minmax(190px,.8fr) minmax(240px,1fr) minmax(400px,1.7fr);gap:20px;align-items:start}
+.record-dialog-fields>label,.record-opponent-field>label,.record-extra-grid label{display:grid;gap:10px;color:var(--ink);font-size:20px;font-weight:900}
+.record-dialog-fields input,.record-dialog-fields select,.record-extra-grid input,.record-extra-grid select{min-height:62px;padding:12px 16px;font-size:21px}
+.record-opponent-field{min-width:0}
+.record-opponent-race{display:grid;grid-template-columns:auto minmax(140px,.5fr) minmax(0,1.5fr);align-items:center;gap:10px;margin-top:12px;color:var(--muted);font-size:18px;font-weight:800}
+.record-opponent-race select{min-height:50px;padding:8px 12px;font-size:19px}
+.record-opponent-race small{font-size:15px;line-height:1.35}
+.record-set-list{grid-template-columns:1fr;gap:18px;margin-top:22px}
+.record-set{padding:22px;border-color:#cbd3e2;border-radius:14px}
+.record-set h3{margin-bottom:14px;font-size:24px}
+.record-winner-title,.record-map-title{margin:14px 0 10px;color:var(--ink);font-size:20px;font-weight:950}
+.record-winner-options{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);align-items:stretch;gap:14px}
+.record-winner-option{display:flex;min-width:0;min-height:72px;align-items:center;justify-content:center;gap:12px;padding:12px 18px;border:2px solid #cbd3e2;border-radius:12px;background:#fff;color:var(--ink);font-size:21px;white-space:normal}
+.record-winner-option b{overflow-wrap:anywhere}
+.record-winner-option span{color:var(--muted);font-size:17px}
+.record-winner-option.is-selected.iakkang-win{border-color:#2c9a68;background:#e5f6ed;color:#17623f;box-shadow:0 0 0 3px #2c9a6822}
+.record-winner-option.is-selected.opponent-win{border-color:#d65c69;background:#fff0f1;color:#963743;box-shadow:0 0 0 3px #d65c6922}
+.record-winner-vs{align-self:center;color:var(--muted);font-size:18px;font-weight:950}
+.record-set-result{display:none}
+.record-map-options{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.record-map-option{min-height:54px;padding:10px 12px;border:1px solid #cbd3e2;border-radius:9px;background:#fff;color:var(--ink);font-size:18px;white-space:normal}
+.record-map-option.is-selected{border-color:#5b52d6;background:#ecebff;color:#3930a4;box-shadow:0 0 0 2px #5b52d633;font-weight:950}
+.record-set-map-custom{margin-top:12px;font-size:20px!important}
+.record-set-map-custom[hidden]{display:none}
+.record-set-memo-label{display:grid;gap:8px;margin-top:16px;color:var(--muted);font-size:17px;font-weight:800}
+.record-set-memo-label input{font-size:19px!important}
+.record-extra-fields{margin-top:20px;border-top:1px solid var(--line);padding-top:14px}
+.record-extra-fields summary{cursor:pointer;color:var(--muted);font-size:17px;font-weight:900}
+.record-extra-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-top:16px}
+.record-entry-status{font-size:19px}
+.record-dialog-actions button{min-height:62px;padding:14px 24px;font-size:21px}
+@media(max-width:900px){
+  .record-dialog-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .record-opponent-field{grid-column:1/-1}
+  .record-map-options{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:680px){
+  .record-entry-dialog{font-size:18px}
+  .record-entry-dialog form{padding:20px}
+  .record-dialog-head h2{font-size:34px}
+  .record-dialog-fields,.record-extra-grid{grid-template-columns:1fr}
+  .record-opponent-field{grid-column:auto}
+  .record-dialog-fields>label,.record-opponent-field>label,.record-extra-grid label{font-size:18px}
+  .record-dialog-fields input,.record-dialog-fields select,.record-extra-grid input,.record-extra-grid select{min-height:56px;font-size:19px}
+  .record-opponent-race{grid-template-columns:auto minmax(110px,.65fr);font-size:16px}
+  .record-opponent-race small{grid-column:1/-1}
+  .record-winner-options{gap:8px}
+  .record-winner-option{min-height:64px;flex-direction:column;gap:3px;padding:8px;font-size:18px}
+  .record-winner-option span{font-size:14px}
+  .record-map-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px}
+  .record-map-option{min-height:50px;padding:8px 5px;font-size:15px}
+}

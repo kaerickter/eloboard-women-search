@@ -617,6 +617,11 @@ function renderOpponentMatchup() {
 }
 
 let recordSetDrafts = [];
+let recordTierRosterPromise = null;
+let recordTierRoster = null;
+let recordRaceLookupTimer = null;
+let recordRaceManuallyChosen = false;
+const RECORD_MAP_OPTIONS = ["라데온", "녹아웃", "애티튜드", "폴리포이드", "오디세이", "옥타곤", "백룡", "아이올로스", "컬러리스 페이트", "네오 실피드", "마리골드", "폴스타"];
 function bindRecordEntryButton() {
   const button = $("recordEntryOpen");
   if (button) button.addEventListener("click", openRecordEntryDialog);
@@ -630,6 +635,7 @@ function openRecordEntryDialog() {
     const localDate = new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     $("recordDate").value = localDate || today.year + "-" + today.month + "-01";
     $("recordEntryStatus").textContent = "";
+    recordRaceManuallyChosen = false;
     recordSetDrafts = [];
     $("recordSetList").innerHTML = "";
     renderRecordSets();
@@ -653,8 +659,74 @@ function renderRecordSets() {
   const previous = recordSetDrafts;
   $("recordSetList").innerHTML = Array.from({ length: count }, (_, index) => {
     const draft = previous[index] || {};
-    return '<article class="record-set" data-set-number="' + (index + 1) + '"><h3>' + (count === 1 ? '단판' : (index + 1) + '세트') + '</h3><div class="record-set-fields"><label>승자<select class="record-set-result"><option value="">선택</option><option value="승" ' + (draft.result === '승' ? 'selected' : '') + '>이아깽 승</option><option value="패" ' + (draft.result === '패' ? 'selected' : '') + '>상대 승</option></select></label><label>맵<input class="record-set-map" maxlength="80" value="' + escapeHtml(draft.map || '') + '" placeholder="맵 이름"></label><label>세트 메모<input class="record-set-memo" maxlength="200" value="' + escapeHtml(draft.memo || '') + '" placeholder="선택 입력"></label></div></article>';
+    const opponent = escapeHtml($("recordOpponent").value.trim() || "상대 선수");
+    const pickedMap = draft.map || "";
+    const mapButtons = RECORD_MAP_OPTIONS.map((map) => '<button type="button" class="record-map-option ' + (pickedMap === map ? "is-selected" : "") + '" data-map="' + escapeHtml(map) + '" aria-pressed="' + (pickedMap === map) + '">' + escapeHtml(map) + '</button>').join("");
+    const customSelected = pickedMap && !RECORD_MAP_OPTIONS.includes(pickedMap);
+    return '<article class="record-set" data-set-number="' + (index + 1) + '"><h3>' + (count === 1 ? '단판 경기' : (index + 1) + '세트 경기') + '</h3><div class="record-winner-title">승리 선수 선택</div><div class="record-winner-options"><button type="button" class="record-winner-option ' + (draft.result === "승" ? "is-selected iakkang-win" : "") + '" data-result="승" aria-pressed="' + (draft.result === "승") + '"><b>이아깽</b><span>승리</span></button><span class="record-winner-vs">VS</span><button type="button" class="record-winner-option ' + (draft.result === "패" ? "is-selected opponent-win" : "") + '" data-result="패" aria-pressed="' + (draft.result === "패") + '"><b>' + opponent + '</b><span>승리</span></button></div><select class="record-set-result" aria-label="승자"><option value="">승자를 선택하세요</option><option value="승" ' + (draft.result === "승" ? "selected" : "") + '>이아깽 승</option><option value="패" ' + (draft.result === "패" ? "selected" : "") + '>상대 승</option></select><div class="record-map-title">맵 선택</div><div class="record-map-options">' + mapButtons + '<button type="button" class="record-map-option record-map-custom ' + (customSelected ? "is-selected" : "") + '" data-map="__custom__" aria-pressed="' + Boolean(customSelected) + '">직접 입력</button></div><input class="record-set-map record-set-map-custom" maxlength="80" value="' + escapeHtml(customSelected ? pickedMap : "") + '" placeholder="맵 이름 직접 입력" ' + (customSelected ? "" : "hidden") + '><label class="record-set-memo-label">세트 메모 (선택)<input class="record-set-memo" maxlength="200" value="' + escapeHtml(draft.memo || '') + '" placeholder="필요할 때만 입력"></label></article>';
   }).join('');
+}
+
+function compactRecordName(value) {
+  return String(value || "").normalize("NFC").replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+}
+
+async function loadRecordTierRoster() {
+  if (recordTierRoster) return recordTierRoster;
+  if (!recordTierRosterPromise) {
+    recordTierRosterPromise = requestJson("/api/tiers").then((data) => {
+      recordTierRoster = Array.isArray(data.players) ? data.players : [];
+      return recordTierRoster;
+    }).finally(() => { recordTierRosterPromise = null; });
+  }
+  return recordTierRosterPromise;
+}
+
+function recordRaceCode(value) {
+  const race = String(value || "").trim().toUpperCase();
+  if (race === "T" || race.includes("테란")) return "T";
+  if (race === "Z" || race.includes("저그")) return "Z";
+  if (race === "P" || race.includes("프로토스")) return "P";
+  return "";
+}
+
+async function lookupRecordOpponentRace() {
+  const opponent = $("recordOpponent").value.trim();
+  const status = $("recordRaceStatus");
+  const raceSelect = $("recordOpponentRace");
+  if (!opponent) {
+    raceSelect.value = "";
+    status.textContent = "상대 이름을 입력하면 티어표에서 종족을 찾습니다.";
+    return;
+  }
+  status.textContent = "티어표에서 종족 확인 중…";
+  try {
+    const roster = await loadRecordTierRoster();
+    if ($("recordOpponent").value.trim() !== opponent || recordRaceManuallyChosen) return;
+    const key = compactRecordName(opponent);
+    const player = roster.find((entry) => compactRecordName(entry.name) === key);
+    const race = recordRaceCode(player?.race);
+    if (race) {
+      raceSelect.value = race;
+      status.textContent = "티어표 기준 종족을 자동으로 표시했습니다. 필요하면 직접 바꿀 수 있습니다.";
+    } else {
+      raceSelect.value = "";
+      status.textContent = "티어표에서 종족을 찾지 못했습니다. 종족을 직접 선택해 주세요.";
+    }
+  } catch {
+    status.textContent = "종족 자동 확인을 못했습니다. 종족을 직접 선택해 주세요.";
+  }
+}
+
+function scheduleRecordRaceLookup() {
+  clearTimeout(recordRaceLookupTimer);
+  recordRaceManuallyChosen = false;
+  $("recordOpponentRace").value = "";
+  if (!$("recordOpponent").value.trim()) {
+    $("recordRaceStatus").textContent = "상대 이름을 입력하면 티어표에서 종족을 찾습니다.";
+    return;
+  }
+  recordRaceLookupTimer = setTimeout(lookupRecordOpponentRace, 350);
 }
 
 async function saveManualRecords(event) {
@@ -764,6 +836,44 @@ $("refreshButton").addEventListener("click", () => search(true));
 $("matchupSearchButton").addEventListener("click", renderOpponentMatchup);
 $("matchupInput").addEventListener("keydown", (event) => { if (event.key === "Enter") renderOpponentMatchup(); });
 $("recordFormat").addEventListener("change", renderRecordSets);
+$("recordOpponent").addEventListener("input", () => {
+  const opponent = $("recordOpponent").value.trim() || "상대 선수";
+  document.querySelectorAll(".record-winner-option[data-result='패'] b").forEach((name) => { name.textContent = opponent; });
+  scheduleRecordRaceLookup();
+});
+$("recordOpponentRace").addEventListener("change", () => { recordRaceManuallyChosen = true; });
+$("recordSetList").addEventListener("click", (event) => {
+  const winner = event.target.closest(".record-winner-option");
+  const mapButton = event.target.closest(".record-map-option");
+  if (!winner && !mapButton) return;
+  const card = event.target.closest(".record-set");
+  if (!card) return;
+  if (winner) {
+    const result = winner.dataset.result;
+    card.querySelector(".record-set-result").value = result;
+    card.querySelectorAll(".record-winner-option").forEach((button) => {
+      const selected = button === winner;
+      button.classList.toggle("is-selected", selected);
+      button.classList.toggle("iakkang-win", selected && result === "승");
+      button.classList.toggle("opponent-win", selected && result === "패");
+      button.setAttribute("aria-pressed", String(selected));
+    });
+  }
+  if (mapButton) {
+    const isCustom = mapButton.dataset.map === "__custom__";
+    const mapInput = card.querySelector(".record-set-map");
+    card.querySelectorAll(".record-map-option").forEach((button) => {
+      const selected = button === mapButton;
+      button.classList.toggle("is-selected", selected);
+      button.setAttribute("aria-pressed", String(selected));
+    });
+    if (!isCustom) mapInput.value = mapButton.dataset.map;
+    else if (RECORD_MAP_OPTIONS.includes(mapInput.value)) mapInput.value = "";
+    mapInput.hidden = !isCustom;
+    if (isCustom) mapInput.focus();
+  }
+  captureRecordSets();
+});
 $("recordEntryForm").addEventListener("submit", saveManualRecords);
 $("recordEntryClose").addEventListener("click", () => $("recordEntryDialog").close());
 $("recordEntryCancel").addEventListener("click", () => $("recordEntryDialog").close());
