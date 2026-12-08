@@ -489,10 +489,14 @@ function renderProfile(data) {
   const isIakkang = cleanName(profile.name) === cleanName(DEFAULT_NAME) && String(profile.wrId) === DEFAULT_WR_ID;
   const profileUrl = safeExternalUrl(profile.url);
   $("profileLink").innerHTML = isIakkang
-    ? '<button id="recordEntryOpen" class="record-entry-open" type="button">＋ 전적 등록</button>'
+    ? ""
     : profileUrl
       ? '<a class="detail-link" href="' + escapeHtml(profileUrl) + '" target="_blank" rel="noreferrer">' + TXT.profileOpen + '</a>'
       : "";
+  const recordEntryButton = isIakkang
+    ? '<button id="recordEntryOpen" class="record-entry-open" type="button">＋ 전적 등록</button>'
+    : "";
+  const profileSummaryClass = isIakkang ? "profile-summary-row has-record-entry" : "profile-summary-row";
   const cards = [
     profile.total ? [TXT.total, profile.total.games + TXT.gameWord, profile.total.wins + TXT.win + " " + profile.total.losses + TXT.loss + " \u00b7 " + profile.total.rate + "%"] : null,
     profile.women ? [TXT.women, profile.women.games + TXT.gameWord, profile.women.wins + TXT.win + " " + profile.women.losses + TXT.loss + " \u00b7 " + profile.women.rate + "%"] : null,
@@ -540,7 +544,7 @@ function renderProfile(data) {
 
   const iakkangControls = isIakkang ? '<div class="archive-status">로컬 저장 전적 ' + Number(profile.total?.games || profile.matches?.length || 0) + '경기 · 새 기록은 전적 등록에서 추가</div>' : '';
   $("profile").innerHTML = '<div class="profile-title"><div class="profile-identity">' + avatarMarkup(profile.name, profile.image) + '<div><strong>' + escapeHtml(profile.name) + '</strong><span>wr_id=' + profile.wrId + '</span></div></div></div>' +
-    '<div class="profile-cards">' + cards.map((card) => '<div class="profile-card"><span>' + card[0] + '</span><strong>' + card[1] + '</strong><small>' + card[2] + '</small></div>').join("") + '</div>' +
+    '<div class="' + profileSummaryClass + '"><div class="profile-cards">' + cards.map((card) => '<div class="profile-card"><span>' + card[0] + '</span><strong>' + card[1] + '</strong><small>' + card[2] + '</small></div>').join("") + '</div>' + recordEntryButton + '</div>' +
     iakkangControls +
     most +
     '<div class="profile-section profile-period-section"><h3>' + periodTitle + '</h3><div class="profile-table">' + matchHeader + rows + '</div></div>';
@@ -690,6 +694,21 @@ function recordRaceCode(value) {
   return "";
 }
 
+function updateRecordRaceBadge() {
+  const badge = $("recordRaceBadge");
+  const race = $("recordOpponentRace").value;
+  const labels = { T: ["테란", "T"], Z: ["저그", "Z"], P: ["프로토스", "P"] };
+  if (!race || !labels[race]) {
+    badge.hidden = true;
+    badge.textContent = "";
+    badge.dataset.race = "";
+    return;
+  }
+  badge.hidden = false;
+  badge.dataset.race = race;
+  badge.innerHTML = '<span>' + labels[race][0] + '</span><b>' + labels[race][1] + '</b>';
+}
+
 async function lookupRecordOpponentRace() {
   const opponent = $("recordOpponent").value.trim();
   const status = $("recordRaceStatus");
@@ -708,9 +727,11 @@ async function lookupRecordOpponentRace() {
     const race = recordRaceCode(player?.race);
     if (race) {
       raceSelect.value = race;
+      updateRecordRaceBadge();
       status.textContent = "티어표 기준 종족을 자동으로 표시했습니다. 필요하면 직접 바꿀 수 있습니다.";
     } else {
       raceSelect.value = "";
+      updateRecordRaceBadge();
       status.textContent = "티어표에서 종족을 찾지 못했습니다. 종족을 직접 선택해 주세요.";
     }
   } catch {
@@ -722,6 +743,7 @@ function scheduleRecordRaceLookup() {
   clearTimeout(recordRaceLookupTimer);
   recordRaceManuallyChosen = false;
   $("recordOpponentRace").value = "";
+  updateRecordRaceBadge();
   if (!$("recordOpponent").value.trim()) {
     $("recordRaceStatus").textContent = "상대 이름을 입력하면 티어표에서 종족을 찾습니다.";
     return;
@@ -841,7 +863,10 @@ $("recordOpponent").addEventListener("input", () => {
   document.querySelectorAll(".record-winner-option[data-result='패'] b").forEach((name) => { name.textContent = opponent; });
   scheduleRecordRaceLookup();
 });
-$("recordOpponentRace").addEventListener("change", () => { recordRaceManuallyChosen = true; });
+$("recordOpponentRace").addEventListener("change", () => {
+  recordRaceManuallyChosen = true;
+  updateRecordRaceBadge();
+});
 $("recordSetList").addEventListener("click", (event) => {
   const winner = event.target.closest(".record-winner-option");
   const mapButton = event.target.closest(".record-map-option");
