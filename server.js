@@ -3,11 +3,12 @@ const soloArchive = require("./solo/integration.cjs");
 const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
+const zlib = require("node:zlib");
 const { execFile } = require("node:child_process");
 const { Server: SocketIOServer } = require("socket.io");
 const { setupCollaboration } = require("./collaboration-server");
 const { normalizeBjListPlayerText } = require("./eloboard-utils");
-const { TierAdmin } = require("./tier-admin");
+const { TierAdmin, normalizeBroadcastId, normalizeRace, normalizeTier, normalizeUniversities } = require("./tier-admin");
 const { SpawnDiaryAdmin } = require("./spawn-diary-admin");
 const { PlayerAnalysisStore, analyzePlayer } = require("./player-analysis");
 const {
@@ -19,12 +20,15 @@ const {
 
 const ROOT = __dirname;
 const PUBLIC = path.join(ROOT, "public");
-const IAKKANG_ARCHIVE_FILE = path.join(ROOT, "data", "iakkang-eloboard-627-archive.json");
 const BOARD_URL = "https://eloboard.com/women/bbs/board.php?bo_table=bj_board";
 const BJ_LIST_URL = "https://eloboard.com/women/bbs/board.php?bo_table=bj_list";
 const MEN_BJ_LIST_URL = "https://eloboard.com/men/bbs/board.php?bo_table=bj_list";
 const WOMEN_RECORD_AJAX_URL = "https://eloboard.com/women/bbs/ajax_women_record.php";
-const IAKKANG_WR_ID = "627";
+const ELOBOARD_API_URL = "https://eloboard.com/api";
+const SSUSTAR_Iakkang_GAMES_URL = "https://ssustar.iwinv.net/recent_games_embed.php?player=%EC%9D%B4%EC%95%84%EA%B9%BD_T_780";
+const IAKKANG_SHEET_CSV_URL = "https://docs.google.com/spreadsheets/d/11PQGexmMtcaOJlcfyAKg6tLsDDjbijMK_6crKta2RFM/export?format=csv&gid=540473952";
+const IAKKANG_WR_ID = "780";
+const IAKKANG_API_ID = "627";
 const MATCHUP_LIST_URL = "https://eloboard.com/women/bbs/board.php?bo_table=search_list";
 const MATCHUP_SEARCH_URL = "https://eloboard.com/women/bbs/search_bj_list.php";
 const MEN_LIST_URL = "https://eloboard.com/men/bbs/board.php?bo_table=search_list";
@@ -37,9 +41,12 @@ const SOOP_CHANNEL_FILE = path.join(ROOT, "data", "soop-channels.json");
 const SOOP_ALIAS_FILE = path.join(ROOT, "data", "soop-aliases.json");
 const MEN_BROADCAST_MAP_FILE = path.join(ROOT, "data", "men-player-broadcast-map.json");
 const TIER_ROSTER_FILE = path.join(ROOT, "data", "tier-roster.json");
+const ELO_PLAYER_ID_INDEX_FILE = path.join(ROOT, "data", "eloboard-player-id-index.json");
+const TIER_ROSTER_BACKUP_FILE = path.join(ROOT, "data", "tier-roster-before-refresh.json");
 const MEN_TIER_FALLBACK_FILE = path.join(ROOT, "data", "men-tier-fallback.json");
 const SCOREBOARD_STATE_FILE = path.join(ROOT, "data", "scoreboard-state.json");
 const JUNGMAN_CUP_STATE_FILE = path.join(ROOT, "data", "jungman-cup-state.json");
+const TOURNAMENT_BRACKET_STATE_FILE = path.join(ROOT, "data", "tournament-bracket-state.json");
 const BUNDLED_YT_DLP = path.join(ROOT, "vendor", process.platform === "win32" ? "yt-dlp.exe" : "yt-dlp");
 const MAX_SCOREBOARD_STATE_SIZE = 200000;
 const PINNED_SOOP_ALIASES = {
@@ -92,6 +99,11 @@ const PINNED_SOOP_ALIASES = {
     broadcastId: "chchchshai",
     searchName: "유이",
     stationNames: ["유이"]
+  },
+  "유즈": {
+    broadcastId: "yuzzzz",
+    searchName: "유즈",
+    stationNames: ["유즈"]
   }
 };
 const PINNED_TIER_DISPLAY_NAMES = {};
@@ -108,6 +120,13 @@ const menDirectSearchCache = new Map();
 let playerIndexPromise = null;
 let profileCache = new Map();
 let profilePromises = new Map();
+let matchupProfileCache = new Map();
+let matchupProfilePromises = new Map();
+const playerRivalResults = new Map();
+const playerRivalRequests = new Map();
+const publicRivalResults = new Map();
+const publicRivalRequests = new Map();
+let eloApiNextRequestAt = 0;
 const profileSnapshotMemory = new Map();
 let profileSnapshotSchemaPromise = null;
 let iakkangRecordStoreReady = false;
@@ -115,8 +134,27 @@ let iakkangRecordStorePromise = null;
 let iakkangRecordMemory = null;
 let universityCache = null;
 let universityRosterCache = new Map();
+const universityPlayerStatsCache = new Map();
+const universityPlayerStatsPromises = new Map();
+const universityTargetRivalsCache = new Map();
+const universityTargetRivalsPromises = new Map();
+const playerCandidateResults = new Map();
+const playerCandidateRequests = new Map();
+const publicPlayerDirectoryCache = new Map();
+const publicPlayerDirectoryRequests = new Map();
+const matchupResults = new Map();
+const matchupRequests = new Map();
+const universityMatchupResults = new Map();
+const universityMatchupRequests = new Map();
+let universityApiCollegesCache = null;
+let universityApiCollegesPromise = null;
+const universityApiMembersCache = new Map();
+const universityApiMembersPromises = new Map();
+const universityApiPlayerIdsCache = new Map();
 let tierRosterCache = null;
 let tierRosterPromise = null;
+let tierRosterRetryAt = 0;
+let savedEloPlayerIds = [];
 let channelCache = new Map();
 let liveStatusCache = new Map();
 let liveNameCache = new Map();
@@ -126,6 +164,15 @@ let channelAliases = {};
 let menBroadcastMapRows = [];
 let channelRegistrySaveTimer = null;
 const CACHE_MS = 1000 * 60 * 3;
+const PUBLIC_PROFILE_CACHE_MS = 1000 * 30;
+const PUBLIC_ELO_REQUEST_INTERVAL_MS = 300;
+let publicEloNextRequestAt = 0;
+const PUBLIC_PROFILE_PROBE_MS = 1000 * 60;
+const publicProfileProbeAt = new Map();
+const publicProfileProbePromises = new Map();
+const ELO_API_REQUEST_INTERVAL_MS = 180;
+const ELO_API_429_RETRY_MS = 2500;
+const PUBLIC_PLAYER_DIRECTORY_CACHE_MS = 30 * 60 * 1000;
 const PROFILE_SNAPSHOT_LIMIT = 120;
 const PROFILE_SNAPSHOT_MATCH_LIMIT = 250;
 const LIVE_CACHE_MS = 1000 * 15;
@@ -247,21 +294,176 @@ async function saveScoreboardState(state) {
   return { version: saved.version, updatedAt: saved.updatedAt };
 }
 
+function cleanTournamentBracketState(value) {
+  const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
+  const text = (item, limit) => String(item ?? "").trim().slice(0, limit);
+  const winners = source.winners && typeof source.winners === "object" ? source.winners : {};
+  const choices = (key, length) => Array.from({ length }, (_, index) =>
+    winners[key]?.[index] === 0 || winners[key]?.[index] === 1 ? winners[key][index] : null);
+  const oldSixteen = Array.isArray(source.players) && source.players.length === 16;
+  const players = oldSixteen
+    ? Array.from({ length: 24 }, (_, index) => index % 3 === 2 ? "" : text(source.players?.[Math.floor(index / 3) * 2 + index % 3], 32))
+    : Array.from({ length: 24 }, (_, index) => text(source.players?.[index], 32));
+  const firstRoundWinners = oldSixteen
+    ? Array.from({ length: 8 }, (_, match) => choices("r16", 8)[match] !== null && players[match * 3 + 1] ? 0 : null)
+    : choices("r24", 8);
+  return {
+    title: text(source.title, 48),
+    subtitle: text(source.subtitle, 80),
+    players,
+    winners: { r24: firstRoundWinners, r16: choices("r16", 8), qf: choices("qf", 4), sf: choices("sf", 2), final: choices("final", 1) }
+  };
+}
+
+async function loadTournamentBracketState() {
+  if (tierAdmin.pool) {
+    await ensureScoreboardStateTable();
+    const result = await tierAdmin.pool.query(
+      "SELECT state, version, updated_at FROM scoreboard_state WHERE id=$1", ["tournament-bracket"]
+    );
+    const row = result.rows[0];
+    return row ? { state: cleanTournamentBracketState(row.state), version: Number(row.version), updatedAt: row.updated_at }
+      : { state: null, version: 0, updatedAt: null };
+  }
+  try {
+    const saved = JSON.parse(await fs.promises.readFile(TOURNAMENT_BRACKET_STATE_FILE, "utf8"));
+    return { ...saved, state: saved.state ? cleanTournamentBracketState(saved.state) : null };
+  } catch (error) {
+    if (error.code === "ENOENT") return { state: null, version: 0, updatedAt: null };
+    throw error;
+  }
+}
+
+async function saveTournamentBracketState(value, expectedVersion) {
+  const state = cleanTournamentBracketState(value);
+  const stateJson = JSON.stringify(state);
+  if (stateJson.length > 10000) throw new Error("대진표 정보가 너무 큽니다.");
+  if (tierAdmin.pool) {
+    await ensureScoreboardStateTable();
+    const result = expectedVersion === 0
+      ? await tierAdmin.pool.query(`
+          INSERT INTO scoreboard_state (id, state, version, updated_at)
+          VALUES ($1, $2::jsonb, 1, NOW())
+          ON CONFLICT (id) DO NOTHING
+          RETURNING version, updated_at
+        `, ["tournament-bracket", stateJson])
+      : await tierAdmin.pool.query(`
+          UPDATE scoreboard_state
+          SET state=$2::jsonb, version=version+1, updated_at=NOW()
+          WHERE id=$1 AND version=$3
+          RETURNING version, updated_at
+        `, ["tournament-bracket", stateJson, expectedVersion]);
+    if (!result.rows[0]) return null;
+    return { version: Number(result.rows[0].version), updatedAt: result.rows[0].updated_at };
+  }
+  const current = await loadTournamentBracketState();
+  if (current.version !== expectedVersion) return null;
+  const saved = { state, version: current.version + 1, updatedAt: new Date().toISOString() };
+  await fs.promises.mkdir(path.dirname(TOURNAMENT_BRACKET_STATE_FILE), { recursive: true });
+  const tempFile = TOURNAMENT_BRACKET_STATE_FILE + ".tmp";
+  await fs.promises.writeFile(tempFile, JSON.stringify(saved, null, 2));
+  await fs.promises.rename(tempFile, TOURNAMENT_BRACKET_STATE_FILE);
+  return { version: saved.version, updatedAt: saved.updatedAt };
+}
+
+const JUNGMAN_CUP_RECOVERY_VERSION = 1;
+
+function recoveredJungmanCupPlayoffs() {
+  return {
+    quarterfinals: [
+      { date: "2026-09-03", home: "흑카데미", away: "JSA", homeSource: null, awaySource: null },
+      { date: "2026-09-04", home: "캄몬스타즈", away: "케이대", homeSource: null, awaySource: null },
+      { date: "2026-09-05", home: "뉴캣슬", away: "수술대", homeSource: null, awaySource: null },
+      { date: "2026-09-06", home: "DM", away: "엠비대", homeSource: null, awaySource: null }
+    ],
+    semifinals: [
+      { date: "2026-09-12", home: "JSA", away: "케이대", homeSource: null, awaySource: null },
+      { date: "2026-09-13", home: "", away: "", homeSource: { stage: "quarterfinals", index: 2 }, awaySource: { stage: "quarterfinals", index: 3 } }
+    ],
+    final: [
+      { date: "2026-09-19", home: "", away: "", homeSource: { stage: "semifinals", index: 0 }, awaySource: { stage: "semifinals", index: 1 } }
+    ]
+  };
+}
+
+function recoveredJungmanCupMatches() {
+  const makeMatch = (group, home, away, fixtureIndex, fixtureDate, rows) => ({
+    group, home, away, fixtureIndex, fixtureDate,
+    games: Array.from({ length: 9 }, (_, index) => {
+      const row = rows[index] || [];
+      return { homePlayer: row[0] || "", awayPlayer: row[1] || "", mapName: row[2] || "", winner: row[3] || "" };
+    })
+  });
+  return {
+    "8강::흑카데미::JSA": makeMatch("8강", "흑카데미", "JSA", 0, "2026-09-03", [
+      ["메옹", "려원님", "애티튜드", "away"], ["히엉", "하블리", "오디세이", "away"],
+      ["경콩이", "백원이야", "오디세이", "away"], ["오세은", "미진이", "라데온", "away"],
+      ["갱이다", "쟈닌", "녹아웃", "home"], ["나예리", "라미", "녹아웃", "away"],
+      ["유승곤", "구성훈", "백룸", ""]
+    ]),
+    "8강::캄몬스타즈::케이대": makeMatch("8강", "캄몬스타즈", "케이대", 1, "2026-09-04", [
+      ["햇살", "늑대채린", "오디세이", "home"], ["비타밍", "박하악", "다레온", "away"],
+      ["아리송이", "냥수디", "녹아웃", "away"], ["치리", "내가먼지", "녹아웃", "away"],
+      ["김민철", "장윤철", "오디세이", "away"], ["찌킹", "링고", "녹아웃", "away"],
+      ["남덕선", "슬돌이", "애티튜드", ""], ["임조이", "정서린", "애티튜드", ""]
+    ]),
+    "8강::뉴캣슬::수술대": makeMatch("8강", "뉴캣슬", "수술대", 2, "2026-09-05", [
+      ["", "", "", "home"], ["이아깽", "2라니", "라데온", "away"],
+      ["진유성", "핑핑이", "오디세이", "home"], ["키링", "몽순", "라데온", "away"],
+      ["막내현진", "면추가", "녹아웃", "away"], ["백갑숙", "깨림이", "애티튜드", "home"],
+      ["박듀듀", "공다츠", "애티튜드", "home"], ["유즈", "헤요이", "녹아웃", "away"],
+      ["키링", "몽순", "애티튜드", "home"]
+    ]),
+    "8강::DM::엠비대": makeMatch("8강", "DM", "엠비대", 3, "2026-09-06", [
+      ["빵리나", "구보라", "녹아웃", "home"], ["임진묵", "이영한", "오디세이", "home"],
+      ["수니양", "김채이", "애티튜드", "home"], ["은서", "정다닝", "오디세이", "home"],
+      ["다나짱", "카히리", "라데온", "away"], ["은조", "요구리", "오디세이", "home"]
+    ]),
+    "4강::JSA::케이대": makeMatch("4강", "JSA", "케이대", 0, "2026-09-12", [
+      ["조기석", "정영재", "애티튜드", "home"], ["려원님", "박하악", "애티튜드", "away"],
+      ["나린", "링고", "라데온", "away"], ["백원이야", "냥수디", "애티튜드", "home"],
+      ["미진이", "단비송", "녹아웃", "away"], ["홍구", "장윤철", "녹아웃", "home"],
+      ["하블리", "슬돌이", "오디세이", "away"], ["홍구", "장윤철", "녹아웃", "away"]
+    ])
+  };
+}
+
 function sanitizeJungmanCupState(value) {
   const source = value && typeof value === "object" && !Array.isArray(value) ? value : {};
   const shortText = (input, limit = 100) => String(input || "").trim().slice(0, limit);
+  const playoffStages = {
+    quarterfinals: 4,
+    semifinals: 2,
+    final: 1
+  };
+  const sanitizeSource = (rawSource) => {
+    if (!rawSource || typeof rawSource !== "object" || Array.isArray(rawSource)) return null;
+    const stage = shortText(rawSource.stage, 20);
+    const count = playoffStages[stage];
+    if (!count) return null;
+    return { stage, index: Math.max(0, Math.min(count - 1, Number(rawSource.index) || 0)) };
+  };
+  const sanitizeFixture = (rawFixture) => {
+    const row = rawFixture && typeof rawFixture === "object" && !Array.isArray(rawFixture) ? rawFixture : {};
+    const date = shortText(row.date, 10);
+    return {
+      date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "",
+      home: shortText(row.home),
+      away: shortText(row.away),
+      homeSource: sanitizeSource(row.homeSource),
+      awaySource: sanitizeSource(row.awaySource)
+    };
+  };
   const fixtures = {};
   for (const group of ["A", "B", "C", "D"]) {
     const rows = Array.isArray(source.fixtures?.[group]) ? source.fixtures[group] : [];
-    fixtures[group] = Array.from({ length: 3 }, (_, index) => {
-      const row = rows[index] && typeof rows[index] === "object" ? rows[index] : {};
-      const date = shortText(row.date, 10);
-      return {
-        date: /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : "",
-        home: shortText(row.home),
-        away: shortText(row.away)
-      };
-    });
+    fixtures[group] = Array.from({ length: 3 }, (_, index) => sanitizeFixture(rows[index]));
+  }
+
+  const playoffs = {};
+  for (const [stage, count] of Object.entries(playoffStages)) {
+    const rows = Array.isArray(source.playoffs?.[stage]) ? source.playoffs[stage] : [];
+    playoffs[stage] = Array.from({ length: count }, (_, index) => sanitizeFixture(rows[index]));
   }
 
   const matches = {};
@@ -284,15 +486,35 @@ function sanitizeJungmanCupState(value) {
     });
     while (games.length < 9) games.push({ homePlayer: "", awayPlayer: "", mapName: "", winner: "" });
     matches[key] = {
-      group: ["A", "B", "C", "D"].includes(rawMatch.group) ? rawMatch.group : "",
+      group: ["A", "B", "C", "D", "8강", "4강", "결승"].includes(rawMatch.group) ? rawMatch.group : "",
       home: shortText(rawMatch.home),
       away: shortText(rawMatch.away),
-      fixtureIndex: Math.max(0, Math.min(2, Number(rawMatch.fixtureIndex) || 0)),
+      fixtureIndex: Math.max(0, Math.min(3, Number(rawMatch.fixtureIndex) || 0)),
       fixtureDate: /^\d{4}-\d{2}-\d{2}$/.test(shortText(rawMatch.fixtureDate, 10)) ? shortText(rawMatch.fixtureDate, 10) : "",
       games
     };
   }
-  return { fixtures, matches };
+  const recoveryVersion = Math.max(0, Number(source.recoveryVersion) || 0);
+  if (recoveryVersion < JUNGMAN_CUP_RECOVERY_VERSION) {
+    const recoveredPlayoffs = recoveredJungmanCupPlayoffs();
+    for (const [stage, rows] of Object.entries(recoveredPlayoffs)) {
+      rows.forEach((row, index) => {
+        const current = playoffs[stage][index];
+        const hasCurrentValue = current.date || current.home || current.away || current.homeSource || current.awaySource;
+        if (!hasCurrentValue) playoffs[stage][index] = row;
+      });
+    }
+    for (const [key, match] of Object.entries(recoveredJungmanCupMatches())) {
+      if (!matches[key]) matches[key] = match;
+    }
+  }
+  return {
+    fixtures,
+    playoffs,
+    matches,
+    playoffScheduleVersion: Math.max(1, Number(source.playoffScheduleVersion) || 0),
+    recoveryVersion: Math.max(JUNGMAN_CUP_RECOVERY_VERSION, recoveryVersion)
+  };
 }
 
 async function loadJungmanCupState() {
@@ -302,7 +524,7 @@ async function loadJungmanCupState() {
       "SELECT state, version, updated_at FROM scoreboard_state WHERE id = $1",
       ["jungman-cup"]
     );
-    if (!result.rows[0]) return { state: null, version: 0, updatedAt: null };
+    if (!result.rows[0]) return { state: sanitizeJungmanCupState({}), version: 0, updatedAt: null };
     return {
       state: sanitizeJungmanCupState(result.rows[0].state),
       version: Number(result.rows[0].version),
@@ -313,7 +535,7 @@ async function loadJungmanCupState() {
     const saved = JSON.parse(await fs.promises.readFile(JUNGMAN_CUP_STATE_FILE, "utf8"));
     return { ...saved, state: sanitizeJungmanCupState(saved.state) };
   } catch (error) {
-    if (error.code === "ENOENT") return { state: null, version: 0, updatedAt: null };
+    if (error.code === "ENOENT") return { state: sanitizeJungmanCupState({}), version: 0, updatedAt: null };
     throw error;
   }
 }
@@ -393,11 +615,19 @@ try {
   if (Array.isArray(savedTierRoster?.players) && savedTierRoster.players.length) {
     tierRosterCache = {
       cacheTime: Number(new Date(savedTierRoster.updatedAt)) || 0,
+      source: savedTierRoster.source || UNIVERSITY_LIST_URL,
       players: withMenTierFallback(savedTierRoster.players)
     };
   }
 } catch {
   tierRosterCache = null;
+}
+
+try {
+  const index = JSON.parse(fs.readFileSync(ELO_PLAYER_ID_INDEX_FILE, "utf8"));
+  savedEloPlayerIds = Array.isArray(index.players) ? index.players : [];
+} catch {
+  savedEloPlayerIds = [];
 }
 
 function send(res, status, body, type = "text/plain; charset=utf-8", headers = {}) {
@@ -409,6 +639,32 @@ function send(res, status, body, type = "text/plain; charset=utf-8", headers = {
     ...headers
   });
   res.end(body);
+}
+
+function sendRecordJson(res, body) {
+  const type = "application/json; charset=utf-8";
+  const acceptsGzip = /(?:^|,)\s*gzip\b/i.test(String(res.req?.headers?.["accept-encoding"] || ""));
+  if (typeof body === "string" && body.length >= 4096 && acceptsGzip) {
+    return send(res, 200, zlib.gzipSync(body, { level: 1 }), type,
+      { "Content-Encoding": "gzip", Vary: "Accept-Encoding" });
+  }
+  return send(res, 200, body, type);
+}
+
+async function reuseShortResult(cache, requests, key, ttlMs, work, maxEntries = 40) {
+  const cached = cache.get(key);
+  if (cached && Date.now() - cached.savedAt < ttlMs) return cached.value;
+  if (requests.has(key)) return requests.get(key);
+  const task = Promise.resolve().then(work);
+  requests.set(key, task);
+  try {
+    const value = await task;
+    cache.set(key, { savedAt: Date.now(), value });
+    if (cache.size > maxEntries) cache.delete(cache.keys().next().value);
+    return value;
+  } finally {
+    requests.delete(key);
+  }
 }
 
 let soopVoteCache = { expiresAt: 0, payload: null };
@@ -511,6 +767,25 @@ function soopChannelFromHtml(html) {
 }
 function normalizeName(name) {
   return String(name || "").replace(/\s+/g, "").trim().toLowerCase();
+}
+
+function adminPlayerSnapshot(value, playerName) {
+  if (!value || typeof value !== "object" || Array.isArray(value) ||
+      normalizeName(value.name) !== normalizeName(playerName)) return null;
+  const tier = normalizeTier(value.tier);
+  const race = normalizeRace(value.race);
+  if (!tier || !race) return null;
+  const universities = normalizeUniversities(value.universities);
+  return {
+    name: playerName,
+    tier,
+    race,
+    universities,
+    university: universities[0] || "연합팀",
+    broadcastId: normalizeBroadcastId(value.broadcastId),
+    promotionLight: Boolean(value.promotionLight),
+    customPlayer: true
+  };
 }
 function diaryTierLabel(value) {
   const rawTier = String(value || "").replace(/\s+/g, " ").trim().slice(0, 40);
@@ -683,16 +958,6 @@ async function cachedProfileForName(name) {
     return null;
   }
 }
-async function supplementProfileFromSnapshot(profile) {
-  if (!profile || !String(profile.name || "").trim()) return profile;
-  const currentRows = Array.isArray(profile.matches) ? profile.matches : [];
-  const expectedGames = Number(profile.total?.games || 0);
-  if (currentRows.length && (!expectedGames || expectedGames <= currentRows.length + 10)) return profile;
-  const snapshot = await cachedProfileForName(profile.name);
-  if (!snapshot?.matches?.length || snapshot.matches.length <= currentRows.length) return profile;
-  const matches = mergeProfileRows(snapshot.matches, currentRows);
-  return { ...profile, matches, recent30: inferRecent30(matches), cached: true, stale: true };
-}
 function normalizeSoopName(name) {
   return normalizePlayerName(name)
     .replace(/^(?:bj|af|soop)+/i, "")
@@ -832,6 +1097,607 @@ function addPlayer(map, name, wrId, url, source) {
     map.set(key, { name, wrId, url: url || playerUrl(wrId), source });
   }
 }
+
+function apiPlayerUrl(playerId) {
+  return "https://eloboard.com/players/" + encodeURIComponent(playerId);
+}
+
+function apiRaceName(race) {
+  return ({ T: "테란", Z: "저그", P: "프로토스" })[String(race || "").toUpperCase()] || "";
+}
+
+function apiRecord(wins, losses, games) {
+  const safeWins = Number(wins || 0);
+  const safeLosses = Number(losses || 0);
+  const safeGames = Number(games || safeWins + safeLosses);
+  return { label: "총전적", games: safeGames, wins: safeWins, losses: safeLosses, rate: safeGames ? Math.round((safeWins / safeGames) * 1000) / 10 : 0 };
+}
+
+const API_CATEGORY_LABELS = {
+  pro_league: "프로리그",
+  team_event: "팀리그",
+  college_event: "대학리그",
+  college_war: "대학대전",
+  college_mini: "미니대전",
+  solo_event: "개인리그",
+  sponsored: "스폰"
+};
+
+function apiDetailedRecord(name, wins, losses, url, extra = {}) {
+  const record = apiRecord(wins, losses, Number(wins || 0) + Number(losses || 0));
+  return { name, ...record, url, ...extra };
+}
+
+function apiStageRecords(matches, playerId) {
+  const totals = new Map();
+  for (const match of Array.isArray(matches) ? matches : []) {
+    const category = String(match.category || "").trim();
+    if (!API_CATEGORY_LABELS[category]) continue;
+    const mine = (Array.isArray(match.participants) ? match.participants : [])
+      .find((item) => String(item.player_id) === String(playerId));
+    if (!mine || !["win", "loss"].includes(mine.result)) continue;
+    const current = totals.get(category) || { wins: 0, losses: 0 };
+    current[mine.result === "win" ? "wins" : "losses"] += 1;
+    totals.set(category, current);
+  }
+  return Object.keys(API_CATEGORY_LABELS).filter((category) => totals.has(category)).map((category) => {
+    const record = totals.get(category);
+    return apiDetailedRecord(
+      API_CATEGORY_LABELS[category], record.wins, record.losses,
+      apiPlayerUrl(playerId) + "?tab=matches&category=" + encodeURIComponent(category),
+      { category }
+    );
+  });
+}
+
+function apiCollegeRecords(matches, playerId) {
+  const totals = new Map();
+  for (const match of Array.isArray(matches) ? matches : []) {
+    const mine = (Array.isArray(match.participants) ? match.participants : [])
+      .find((item) => String(item.player_id) === String(playerId));
+    const collegeId = String(mine?.team_college_id || "").trim();
+    if (!collegeId || !["win", "loss"].includes(mine.result)) continue;
+    const current = totals.get(collegeId) || { name: String(mine.team_name || "대학 " + collegeId), wins: 0, losses: 0 };
+    current[mine.result === "win" ? "wins" : "losses"] += 1;
+    totals.set(collegeId, current);
+  }
+  return [...totals.entries()].map(([collegeId, record]) => apiDetailedRecord(
+    record.name, record.wins, record.losses,
+    "https://eloboard.com/colleges/" + encodeURIComponent(collegeId),
+    { collegeId }
+  )).sort((a, b) => b.games - a.games || b.wins - a.wins || a.name.localeCompare(b.name, "ko"));
+}
+
+function apiImageUrl(value) {
+  const path = String(value || "").trim();
+  if (!path) return "";
+  if (/^https?:\/\//i.test(path)) return path;
+  return new URL("static/" + path.replace(/^\/+/, ""), "https://eloboard.com/").href;
+}
+
+async function fetchEloApi(path, params = {}) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== "") query.set(key, String(value));
+  }
+  const url = ELOBOARD_API_URL + path + (query.size ? "?" + query : "");
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    // 모든 화면이 같은 ELOBoard API를 쓰므로 요청을 짧게 간격 두어 429를 예방합니다.
+    const waitMs = Math.max(0, eloApiNextRequestAt - Date.now());
+    eloApiNextRequestAt = Math.max(Date.now(), eloApiNextRequestAt) + ELO_API_REQUEST_INTERVAL_MS;
+    if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+    const response = await fetchWithRetry(url, {
+      headers: { "Accept": "application/json", "User-Agent": "Mozilla/5.0 elo-kitten" }
+    }, 1);
+    if (response.ok) return response.json();
+    if (response.status !== 429 || attempt === 1) {
+      throw new Error("ELOBoard API response error: " + response.status);
+    }
+    // 제한에 걸렸을 때는 바로 재요청하지 않고 한 번만 쉬었다가 다시 시도합니다.
+    await new Promise((resolve) => setTimeout(resolve, ELO_API_429_RETRY_MS));
+  }
+  throw new Error("ELOBoard API response error: 429");
+}
+
+function apiMatchRows(matches, playerId) {
+  return (Array.isArray(matches) ? matches : []).map((match) => {
+    const participants = Array.isArray(match.participants) ? match.participants : [];
+    const mine = participants.find((item) => String(item.player_id) === String(playerId));
+    const opponent = participants.find((item) => String(item.player_id) !== String(playerId)) || {};
+    const won = mine?.result === "win";
+    const lost = mine?.result === "loss";
+    // 새 API에서는 elo_delta가 없는 경기가 있습니다. Number(null)은 0이므로
+    // 그대로 쓰면 실제 승·패가 스폰일지에서 "미정"으로 저장됩니다.
+    const hasDelta = match.elo_delta !== null
+      && match.elo_delta !== undefined
+      && String(match.elo_delta).trim() !== "";
+    const delta = hasDelta ? Number(match.elo_delta) : Number.NaN;
+    const elo = Number.isFinite(delta) ? (won ? Math.abs(delta) : lost ? -Math.abs(delta) : 0) : (won ? 1 : lost ? -1 : 0);
+    return {
+      date: String(match.played_on || ""), opponent: String(opponent.name || "상대 미상"),
+      opponentRace: String(opponent.race || "").toUpperCase(), opponentId: String(opponent.player_id || ""),
+      opponentUrl: opponent.player_id ? apiPlayerUrl(opponent.player_id) : "", map: String(match.map_name || match.map_raw || ""),
+      elo, result: won ? "승" : lost ? "패" : "무",
+      eloText: won ? "+" + Math.abs(elo).toFixed(1) : lost ? "-" + Math.abs(elo).toFixed(1) : "0.0",
+      format: String(match.format_raw || ""), memo: [match.event_name, match.round_label, match.memo].filter(Boolean).join(" · "),
+      url: "https://eloboard.com/matches/" + encodeURIComponent(match.id || [match.played_on, opponent.player_id, match.map_name].join("-")), source: "eloboard-api"
+    };
+  }).filter((row) => /^\d{4}-\d{2}-\d{2}$/.test(row.date));
+}
+
+async function fetchAllApiMatches(playerId, opponentId = "") {
+  const matches = [];
+  const seen = new Set();
+  const limit = 200;
+  for (let offset = 0; ; offset += limit) {
+    const page = await fetchEloApi("/matches", { player_id: playerId, ...(opponentId ? { opponent_id: opponentId } : {}), limit, offset });
+    if (!Array.isArray(page)) throw new Error("ELOBoard 경기 목록 응답 형식이 올바르지 않습니다.");
+    let added = 0;
+    for (const match of page) {
+      const key = String(match.id || JSON.stringify(match));
+      if (seen.has(key)) continue;
+      seen.add(key);
+      matches.push(match);
+      added += 1;
+    }
+    if (page.length < limit) return matches;
+    if (!added) throw new Error("ELOBoard 이전 경기 페이지가 반복되어 전체 전적을 확인하지 못했습니다.");
+  }
+}
+
+function tallyRivalMatches(rows) {
+  const wins = rows.filter((row) => row.result === "승" || (!row.result && Number(row.elo) > 0)).length;
+  const losses = rows.filter((row) => row.result === "패" || (!row.result && Number(row.elo) < 0)).length;
+  const games = wins + losses;
+  return { games, wins, losses, rate: games ? Math.round(wins / games * 1000) / 10 : 0 };
+}
+
+async function loadPublicPlayerRivalRecord(playerId, opponentQuery) {
+  // 상대전적 한 건을 위해 선수의 한 달 경기 전체를 다시 수집하지 않습니다.
+  const profile = sharedProfileEntry(playerId)?.profile
+    || profileCache.get("public:" + playerId)?.profile
+    || profileCache.get("api:" + playerId)?.profile;
+  const queryKey = normalizeName(opponentQuery);
+  const knownOpponent = (profile?.matches || []).find((row) =>
+    row.opponentId && normalizeName(row.opponent) === queryKey
+  );
+  const candidates = knownOpponent ? [] : await searchPlayerCandidates(opponentQuery);
+  const opponentId = String(knownOpponent?.opponentId || candidates.find((item) =>
+    normalizeName(item.name) === queryKey
+  )?.wrId || "");
+  const empty = { playerName: profile?.name || "", opponentName: opponentQuery,
+    opponentRace: "", overall: null, recent90: null, recentMatches: [] };
+  if (!/^\d+$/.test(opponentId)) return empty;
+
+  const official = await fetchPublicRivalById(playerId, opponentId);
+  if (!official) return empty;
+  const cutoff = koreaDateKey(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const allRows = Array.isArray(profile?.matches) ? profile.matches : [];
+  const directRows = allRows.filter((row) => String(row.opponentId) === opponentId);
+  const recentRows = directRows.filter((row) => row.date >= cutoff);
+  const covers90Days = allRows.length >= Number(profile?.total?.games || Infinity);
+  return {
+    playerName: profile?.name || "", opponentName: opponentQuery, opponentRace: official.opponentRace,
+    sourceOpponentName: official.opponentName,
+    overall: official.overall,
+    recent90: covers90Days ? tallyRivalMatches(recentRows) : official.recent90,
+    recentMatches: recentRows.length ? recentRows.slice(0, 30) : official.recentMatches
+  };
+}
+async function fetchPublicRivalByIdUncached(playerId, opponentId) {
+  if (!/^\d+$/.test(String(playerId)) || !/^\d+$/.test(String(opponentId))) return null;
+  const waitMs = Math.max(0, publicEloNextRequestAt - Date.now());
+  publicEloNextRequestAt = Math.max(Date.now(), publicEloNextRequestAt) + PUBLIC_ELO_REQUEST_INTERVAL_MS;
+  if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+  const url = apiPlayerUrl(playerId) + "?vs=" + encodeURIComponent(opponentId) + "&tab=rivals";
+  let html;
+  try {
+    const response = await fetchWithRetry(url, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+        "Accept-Language": "ko-KR,ko;q=0.9", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8" }
+    }, 1);
+    if (!response.ok) throw new Error("ELOBoard 공개 상대전적 페이지 response error: " + response.status);
+    html = await response.text();
+  } catch (error) {
+    if (/ELOBoard 공개 상대전적 페이지 response error:/.test(String(error?.message || ""))) throw error;
+    html = await new Promise((resolve, reject) => execFile("curl", ["--location", "--fail", "--silent",
+      "--show-error", "--compressed", "--max-time", "10", "--url", url],
+    { windowsHide: true, timeout: 12000, maxBuffer: 2 * 1024 * 1024, encoding: "utf8" },
+    (curlError, stdout) => curlError ? reject(curlError) : resolve(stdout)));
+  }
+  if (!html.includes("__vsRight")) throw new Error("ELOBoard 공개 상대전적 페이지 형식이 올바르지 않습니다.");
+  const selected = html.match(/class="[^"]*__vsp[^"]*__vsRight[^"]*"[^>]*>\s*<i class="race\s+([TZP])"[^>]*>[^<]*<\/i>\s*<b>([^<]+)<\/b>/);
+  const scoreTag = html.match(/<b class="[^"]*__(?:heroScore|vsbig)[^"]*"[^>]*>([\s\S]*?)<\/b>/)?.[1] || "";
+  const score = cleanText(scoreTag).match(/([\d,]+)\s*:\s*([\d,]+)/);
+  const noMeetings = html.includes("맞붙은 기록이 없습니다.");
+  if (!selected || (!score && !noMeetings)) throw new Error("ELOBoard 공개 상대전적 점수를 확인하지 못했습니다.");
+  const wins = score ? Number(score[1].replace(/,/g, "")) : 0;
+  const losses = score ? Number(score[2].replace(/,/g, "")) : 0;
+  const cutoff = koreaDateKey(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const visibleRows = [...html.matchAll(/<div class="[^"]*__mrow[^\"]*">([\s\S]*?)<\/div>/g)]
+    .map((match) => {
+      const row = match[1];
+      return { date: row.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0] || "",
+        result: cleanText(row.match(/class="[^"]*__res[^\"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] || ""),
+        map: cleanText(row.match(/class="[^"]*__map[^\"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] || "") };
+    }).filter((row) => row.date && ["승", "패"].includes(row.result));
+  const oldest = visibleRows[visibleRows.length - 1]?.date || "";
+  const completeRecent = visibleRows.length >= wins + losses || Boolean(oldest && oldest <= cutoff);
+  return {
+    opponentName: cleanText(selected[2]), opponentRace: selected[1],
+    overall: apiRecord(wins, losses, wins + losses),
+    recent90: completeRecent ? tallyRivalMatches(visibleRows.filter((row) => row.date >= cutoff)) : null,
+    recentMatches: visibleRows.filter((row) => row.date >= cutoff)
+  };
+}
+async function fetchPublicRivalById(playerId, opponentId) {
+  const key = String(playerId) + ":" + String(opponentId);
+  return reuseShortResult(publicRivalResults, publicRivalRequests, key, 60 * 1000,
+    () => fetchPublicRivalByIdUncached(playerId, opponentId), 300);
+}
+
+async function loadPlayerRivalRecord(playerId, opponentQuery) {
+  const playerName = sharedProfileEntry(playerId)?.profile?.name || "";
+  let rivals;
+  try {
+    rivals = await fetchEloApi("/players/" + encodeURIComponent(playerId) + "/stats/rivals", { q: opponentQuery });
+  } catch (error) {
+    return loadPublicPlayerRivalRecord(playerId, opponentQuery);
+  }
+  const queryKey = normalizeName(opponentQuery);
+  const candidates = Array.isArray(rivals) ? rivals : [];
+  const rival = candidates.find((item) => normalizeName(item.name) === queryKey)
+    || candidates.find((item) => normalizeName(item.name).includes(queryKey));
+  if (!rival?.player_id) {
+    return loadPublicPlayerRivalRecord(playerId, opponentQuery);
+  }
+
+  // 전체와 최근 90일을 동일한 상대 ID의 경기 목록에서 계산합니다.
+  let rawMatches;
+  try {
+    rawMatches = await fetchAllApiMatches(playerId, rival.player_id);
+  } catch (error) {
+    return loadPublicPlayerRivalRecord(playerId, opponentQuery);
+  }
+  const rows = mergeProfileRows(apiMatchRows(rawMatches, playerId))
+    .filter((row) => String(row.opponentId) === String(rival.player_id));
+  const official = await fetchPublicRivalById(playerId, rival.player_id).catch(() => null);
+  const overall = official?.overall || apiRecord(rival.wins, rival.losses);
+  const cutoff = koreaDateKey(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const recentRows = rows.filter((row) => row.date >= cutoff);
+  return {
+    playerName, opponentName: rival.name, opponentRace: rival.race || rows[0]?.opponentRace || "",
+    overall, recent90: rows.length >= overall.games ? tallyRivalMatches(recentRows) : official?.recent90 || null,
+    recentMatches: recentRows.length ? recentRows.slice(0, 30) : official?.recentMatches || []
+  };
+}
+
+async function loadApiPlayer(playerId, playerName = "") {
+  try {
+    return await fetchEloApi("/players/" + encodeURIComponent(playerId));
+  } catch (detailError) {
+    // 일부 선수는 ELOBoard의 상세 API만 500을 반환하지만 검색 API에는
+    // 동일한 프로필 정보가 정상 제공됩니다. 선수 번호를 다시 확인한 뒤 재사용합니다.
+    const query = String(playerName || "").trim();
+    if (!query) throw detailError;
+    const candidates = await fetchEloApi("/players", { q: query });
+    const matched = (Array.isArray(candidates) ? candidates : [])
+      .find((item) => String(item.id) === String(playerId));
+    if (!matched) throw detailError;
+    return matched;
+  }
+}
+
+async function loadApiProfile(playerId, force = false, playerName = "") {
+  const cacheKey = "api:" + String(playerId);
+  const cached = profileCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.cacheTime < CACHE_MS) return cached.profile;
+  const [player, matches, rivals] = await Promise.all([
+    loadApiPlayer(playerId, playerName),
+    // 200경기씩 이전 페이지까지 가져와 모든 연도·월의 전적을 제공합니다.
+    fetchAllApiMatches(playerId),
+    fetchEloApi("/players/" + encodeURIComponent(playerId) + "/stats/rivals").catch(() => [])
+  ]);
+  if (!player?.id || !String(player.name || "").trim()) throw new Error("ELOBoard 선수 정보를 확인하지 못했습니다.");
+  const total = apiRecord(player.wins, player.losses, player.games);
+  const broadcastId = String(player.soop_id || "").trim();
+  let profile = {
+    wrId: String(player.id), name: String(player.display_name || player.name), race: apiRaceName(player.main_race),
+    division: player.division === "men" ? "men" : "women", url: apiPlayerUrl(player.id), image: apiImageUrl(player.thumb_url) || soopProfileImageUrl(broadcastId),
+    broadcastId, broadcastUrl: broadcastId ? "https://play.sooplive.co.kr/" + encodeURIComponent(broadcastId) : "",
+    info: { elo: String(player.elo_raw || ""), source: "ELOBoard" }, total, women: player.division === "women" ? total : null, mixed: null,
+    records: [], raceTotals: { women: {}, mixed: {}, combined: {} }, recent30: null,
+    mostMatches: (Array.isArray(rivals) ? rivals : []).slice(0, 7).map((item) => ({ name: item.name, wins: Number(item.wins || 0), losses: Number(item.losses || 0), wrId: String(item.player_id || ""), url: item.player_id ? apiPlayerUrl(item.player_id) : "" })),
+    rivals: Array.isArray(rivals) ? rivals : [],
+    matches: mergeProfileRows(apiMatchRows(matches, player.id)),
+    stageRecords: apiStageRecords(matches, player.id),
+    collegeRecords: apiCollegeRecords(matches, player.id)
+  };
+  if (String(player.id) === IAKKANG_API_ID) {
+    const savedRecords = await loadIakkangRecordState().catch((error) => {
+      console.warn("Local Iakkang manual records unavailable; keeping ELOBoard results:", error.message);
+      return null;
+    });
+    profile = mergeIakkangManualRecords(profile, savedRecords);
+  }
+  profile.recent30 = inferRecent30(profile.matches);
+  profileCache.set(cacheKey, { cacheTime: Date.now(), profile });
+  void rememberProfileSnapshot(profile);
+  return profile;
+}
+function publicEloMatchKey(row) {
+  return [row.date, normalizeName(row.opponent), String(row.map || "").trim(),
+    row.result || (Number(row.elo) > 0 ? "승" : "패"), String(row.format || "").trim()].join("|");
+}
+function parsePublicRaceTotals(html) {
+  const heading = String(html || "").match(/<h2[^>]*>\s*종족별 전적\s*<\/h2>/)?.[0] || "";
+  const start = heading ? html.indexOf(heading) : -1;
+  if (start < 0) return {};
+  const end = html.indexOf("</section>", start);
+  const visible = cleanText(html.slice(start, end > start ? end : start + 3500));
+  const totals = {};
+  for (const [race, label] of [["T", "테란"], ["Z", "저그"], ["P", "프로토스"]]) {
+    const record = visible.match(new RegExp("vs\\s*" + label + "[\\s\\S]{0,90}?([\\d,]+)\\s*승\\s*([\\d,]+)\\s*패"));
+    if (!record) continue;
+    const wins = Number(record[1].replace(/,/g, ""));
+    const losses = Number(record[2].replace(/,/g, ""));
+    totals[race] = recordRate({ games: wins + losses, wins, losses });
+  }
+  return totals;
+}
+function parsePublicEloProfile(html, playerId, previous = null, expectedName = "", monthHtml = "", monthKey = "", monthSourceComplete = false) {
+  const title = cleanText(html.match(/<title>([\s\S]*?)<\/title>/i)?.[1] || "");
+  const name = title.split("·")[0].trim();
+  if (!name || name === "EloBoard" ||
+      (expectedName && normalizeName(name) !== normalizeName(expectedName))) {
+    throw new Error("ELOBoard 공개 선수 페이지가 다른 선수를 반환했습니다.");
+  }
+  const description = cleanText(html.match(/<meta\s+name="description"\s+content="([^"]+)"/i)?.[1] || "");
+  const totals = description.match(/([\d,]+)전\s*([\d,]+)승\s*([\d,]+)패/);
+  if (!totals) throw new Error("ELOBoard 공개 선수 페이지의 총전적을 확인하지 못했습니다.");
+  const number = (value) => Number(value.replace(/,/g, ""));
+  const total = apiRecord(number(totals[2]), number(totals[3]), number(totals[1]));
+  if (total.games !== total.wins + total.losses) throw new Error("ELOBoard 공개 총전적이 일치하지 않습니다.");
+  const division = html.includes("여성부") ? "women" : html.includes("남성부") ? "men" : previous?.division || "";
+  // 이전 저장본의 부분 종족 기록은 공식 전체 기록으로 재사용하지 않습니다.
+  const raceTotals = { women: {}, mixed: {}, combined: parsePublicRaceTotals(html) };
+  const recentSection = monthHtml || html.match(/<h2>최근 경기<\/h2>[\s\S]*?<\/section>/)?.[0] || "";
+  const publicRows = [];
+  for (const match of recentSection.matchAll(/<div class="[^"]*mrow[^"]*">([\s\S]*?)<\/div>/g)) {
+    const row = match[1];
+    const opponentLink = row.match(/<a\s+href="\/players\/(\d+)"[^>]*>([\s\S]*?)<\/a>/);
+    const date = row.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0] || "";
+    const result = cleanText(row.match(/class="[^"]*__res[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] || "");
+    if (!opponentLink || !date || !["승", "패"].includes(result) ||
+        (monthHtml && !date.startsWith(monthKey))) continue;
+    const deltaText = cleanText(row.match(/class="[^"]*__dlt[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] || "");
+    const delta = Number(deltaText);
+    const eventName = cleanText(row.match(/<a[^>]*href="\/events\/\d+"[^>]*>([\s\S]*?)<\/a>/)?.[1] || "");
+    publicRows.push({
+      date, opponent: cleanText(opponentLink[2]), opponentId: opponentLink[1],
+      opponentUrl: apiPlayerUrl(opponentLink[1]),
+      opponentRace: row.match(/<i\s+class="race\s+([TZP])"/)?.[1] || "",
+      map: cleanText(row.match(/class="[^"]*__map[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] || ""),
+      result, elo: Number.isFinite(delta) && delta !== 0 ? delta : (result === "승" ? 1 : -1),
+      eloText: deltaText, format: cleanText(row.match(/class="[^"]*__sc[^"]*"[^>]*>([\s\S]*?)<\/span>/)?.[1] || ""),
+      memo: eventName, source: "eloboard-public"
+    });
+  }
+  const duplicates = new Map();
+  for (const row of publicRows) {
+    const key = publicEloMatchKey(row);
+    duplicates.set(key, (duplicates.get(key) || 0) + 1);
+  }
+  const sourceRowCount = monthHtml ? [...monthHtml.matchAll(/<div class="[^"]*mrow[^"]*">/g)].length : 0;
+  const monthComplete = Boolean(monthHtml && monthSourceComplete && publicRows.length === sourceRowCount &&
+    (publicRows.length || !(previous?.matches || []).some((row) => String(row.date || "").startsWith(monthKey))));
+  const olderRows = (Array.isArray(previous?.matches) ? previous.matches : []).filter((row) => {
+    if (monthComplete && String(row.date || "").startsWith(monthKey)) return false;
+    const key = publicEloMatchKey(row);
+    const count = duplicates.get(key) || 0;
+    if (!count) return true;
+    duplicates.set(key, count - 1);
+    return false;
+  });
+  // 월별 원본에는 같은 날·상대·맵·점수인 별도 경기가 있을 수 있습니다.
+  // 공식 월별 행끼리는 중복 제거하지 않고, 저장본의 같은 달만 교체합니다.
+  const rows = monthComplete
+    ? [...publicRows, ...mergeProfileRows(olderRows)].sort((a, b) => String(b.date).localeCompare(String(a.date)))
+    : mergeProfileRows(publicRows, olderRows);
+  const avatarTag = html.match(/<img[^>]*class="[^"]*avatar-img[^"]*"[^>]*>/i)?.[0] || "";
+  const avatarSrc = avatarTag.match(/\bsrc="([^"]+)"/i)?.[1] || "";
+  return {
+    ...(previous || {}), wrId: String(playerId), name,
+    race: description.match(/(?:^|—\s*)(테란|저그|프로토스)/)?.[1] || previous?.race || "",
+    url: apiPlayerUrl(playerId),
+    image: avatarSrc ? new URL(avatarSrc, "https://eloboard.com/").href : previous?.image || "",
+    division, total, women: division === "women" ? total : null,
+    raceTotals, matches: rows, periodPartial: rows.length < total.games,
+    periodCompleteMonths: monthComplete ? [monthKey] : [],
+    recent30: inferRecent30(rows),
+    info: { ...(previous?.info || {}), source: "ELOBoard 공개 선수 페이지" },
+    cached: false, stale: false
+  };
+}
+async function fetchPublicEloProfileHtml(playerId, month = "", from = "", to = "", category = "", freshness = "", race = "") {
+  if (!/^\d+$/.test(String(playerId))) throw new Error("올바른 ELOBoard 선수 번호가 필요합니다.");
+  if (month && !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new Error("올바른 조회 월이 필요합니다.");
+  if ((from || to) && (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to))) {
+    throw new Error("올바른 경기 날짜 범위가 필요합니다.");
+  }
+  if (race && !/^[TZP]$/.test(race)) throw new Error("올바른 상대 종족이 필요합니다.");
+  const query = month ? "?tab=matches&month=" + month + "&by=month"
+    : from ? "?tab=matches&from=" + from + "&to=" + to
+      + (category ? "&category=" + category : "") + (race ? "&race=" + race : "") : "";
+  const token = /^\d{1,16}$/.test(String(freshness)) ? String(freshness) : String(Math.floor(Date.now() / 60000));
+  const url = apiPlayerUrl(playerId) + query + (query ? "&" : "?") + "_fresh=" + token;
+  try {
+    const headers = {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      "Accept-Language": "ko-KR,ko;q=0.9", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8"
+    };
+    let response;
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const waitMs = Math.max(0, publicEloNextRequestAt - Date.now());
+      publicEloNextRequestAt = Math.max(Date.now(), publicEloNextRequestAt) + PUBLIC_ELO_REQUEST_INTERVAL_MS;
+      if (waitMs) await new Promise((resolve) => setTimeout(resolve, waitMs));
+      response = await fetchWithRetry(url, { headers }, 1);
+      if (response.status !== 429 || attempt === 1) break;
+      await new Promise((resolve) => setTimeout(resolve, 2500));
+    }
+    if (!response.ok) throw new Error("ELOBoard 공개 선수 페이지 response error: " + response.status);
+    return response.text();
+  } catch (error) {
+    // 명시적인 HTTP 거부는 다른 수단으로 재요청하지 않습니다. 연결 자체가 끊길 때만 재시도합니다.
+    if (/ELOBoard 공개 선수 페이지 response error:/.test(String(error?.message || ""))) throw error;
+    return new Promise((resolve, reject) => {
+      execFile("curl", ["--location", "--fail", "--silent", "--show-error", "--compressed",
+        "--max-time", "10", "--url", url],
+      { windowsHide: true, timeout: 12000, maxBuffer: 2 * 1024 * 1024, encoding: "utf8" },
+      (curlError, stdout) => curlError ? reject(curlError) : resolve(stdout));
+    });
+  }
+}
+async function fetchPublicEloMonthHtml(playerId, month, freshness = "") {
+  const page = await fetchPublicEloProfileHtml(playerId, month, "", "", "", freshness);
+  const rowCount = (html) => [...html.matchAll(/<div class="[^"]*mrow[^"]*">/g)].length;
+  if (!/경기 기록<\/h2>/.test(page)) throw new Error("ELOBoard 월별 경기 화면을 확인하지 못했습니다.");
+  if (rowCount(page) < 15) return { html: page, complete: true };
+
+  const year = Number(month.slice(0, 4));
+  const monthNumber = Number(month.slice(5, 7));
+  const lastDay = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  const today = koreaDateKey();
+  const endDay = today.startsWith(month) ? Math.min(lastDay, Number(today.slice(8, 10))) : lastDay;
+  let requests = 1;
+  const requestLimit = 80;
+  const categories = ["pro_league", "team_event", "college_event", "college_war", "college_mini", "solo_event", "sponsored"];
+  async function collect(first, last) {
+    if (requests >= requestLimit) return { html: "", complete: false };
+    requests += 1;
+    const from = month + "-" + String(first).padStart(2, "0");
+    const to = month + "-" + String(last).padStart(2, "0");
+    const html = await fetchPublicEloProfileHtml(playerId, "", from, to, "", freshness);
+    if (!/경기 기록<\/h2>/.test(html)) throw new Error("ELOBoard 날짜별 경기 화면을 확인하지 못했습니다.");
+    if (rowCount(html) < 15) return { html, complete: true };
+    if (first === last) {
+      const parts = [];
+      let total = 0;
+      for (const category of categories) {
+        if (requests >= requestLimit) return { html, complete: false };
+        requests += 1;
+        const categoryHtml = await fetchPublicEloProfileHtml(playerId, "", from, to, category, freshness);
+        if (!/경기 기록<\/h2>/.test(categoryHtml)) return { html, complete: false };
+        const count = rowCount(categoryHtml);
+        if (count < 15) {
+          total += count;
+          parts.push(categoryHtml);
+          continue;
+        }
+        // 같은 날 한 경기 종류가 15건을 넘으면 원본 화면의 상대 종족 필터로 나눕니다.
+        // 각 분할도 15건 이상이면 완전 수집으로 표시하지 않습니다.
+        for (const race of ["T", "Z", "P"]) {
+          if (requests >= requestLimit) return { html, complete: false };
+          requests += 1;
+          const raceHtml = await fetchPublicEloProfileHtml(playerId, "", from, to, category, freshness, race);
+          if (!/경기 기록<\/h2>/.test(raceHtml) || rowCount(raceHtml) >= 15) return { html, complete: false };
+          total += rowCount(raceHtml);
+          parts.push(raceHtml);
+        }
+      }
+      return total >= 15 ? { html: parts.join(""), complete: true } : { html, complete: false };
+    }
+    const middle = Math.floor((first + last) / 2);
+    const left = await collect(first, middle);
+    const right = await collect(middle + 1, last);
+    return { html: left.html + right.html, complete: left.complete && right.complete };
+  }
+  try { return await collect(1, endDay); }
+  catch (error) {
+    console.warn("ELOBoard dated records unavailable:", error.message);
+    return { html: page, complete: false };
+  }
+}
+async function loadPublicEloProfile(playerId, previous = null, expectedName = "", force = false, prefetchedHtml = "") {
+  const cacheKey = "public:" + playerId;
+  const cached = profileCache.get(cacheKey);
+  if (!force && cached && Date.now() - cached.cacheTime < PUBLIC_PROFILE_CACHE_MS) return cached.profile;
+  if (profilePromises.has(cacheKey)) return profilePromises.get(cacheKey);
+  const request = (async () => {
+    const currentMonth = koreaDateKey().slice(0, 7);
+    const freshness = force ? String(Date.now()) : String(Math.floor(Date.now() / 60000));
+    const [html, monthRecords] = await Promise.all([
+      prefetchedHtml || fetchPublicEloProfileHtml(playerId, "", "", "", "", freshness),
+      fetchPublicEloMonthHtml(playerId, currentMonth, freshness).catch((error) => {
+        console.warn("ELOBoard public monthly records unavailable:", error.message);
+        return { html: "", complete: false };
+      })
+    ]);
+    const profile = parsePublicEloProfile(html, playerId, previous, expectedName,
+      monthRecords.html, currentMonth, monthRecords.complete);
+    if (["T", "Z", "P"].some((race) => !profile.raceTotals.combined[race])) {
+      try {
+        const racesResponse = await fetchWithRetry(apiPlayerUrl(playerId) + "?tab=races", {
+          headers: { "User-Agent": "Mozilla/5.0 elo-kitten", "Accept-Language": "ko-KR,ko;q=0.9" }
+        }, 1);
+        if (racesResponse.ok) {
+          profile.raceTotals.combined = {
+            ...profile.raceTotals.combined,
+            ...parsePublicRaceTotals(await racesResponse.text())
+          };
+        }
+      } catch (error) {
+        console.warn("ELOBoard public race totals unavailable:", error.message);
+      }
+    }
+    profileCache.set(cacheKey, { cacheTime: Date.now(), profile });
+    void rememberProfileSnapshot(profile);
+    return profile;
+  })();
+  profilePromises.set(cacheKey, request);
+  try { return await request; }
+  catch (error) {
+    if (!cached) throw error;
+    return { ...cached.profile, cached: true, stale: true,
+      cachedAt: new Date(cached.cacheTime).toISOString() };
+  }
+  finally { profilePromises.delete(cacheKey); }
+}
+function sharedProfileEntry(playerId) {
+  const id = String(playerId || "");
+  const api = profileCache.get("api:" + id);
+  const publicProfile = profileCache.get("public:" + id);
+  if (!api) return publicProfile || null;
+  if (!publicProfile) return api;
+  return api.cacheTime >= publicProfile.cacheTime ? api : publicProfile;
+}
+function probePublicProfileIfDue(playerId) {
+  const id = String(playerId || "");
+  const entry = sharedProfileEntry(id);
+  if (!entry?.profile?.total || publicProfileProbePromises.has(id) ||
+      Date.now() - Math.max(entry.cacheTime, publicProfileProbeAt.get(id) || 0) < PUBLIC_PROFILE_PROBE_MS) return;
+  publicProfileProbeAt.set(id, Date.now());
+  const request = (async () => {
+    const html = await fetchPublicEloProfileHtml(id, "", "", "", "", String(Date.now()));
+    const latest = parsePublicEloProfile(html, id);
+    const oldTotal = entry.profile.total;
+    if (latest.total.games === Number(oldTotal.games) &&
+        latest.total.wins === Number(oldTotal.wins) &&
+        latest.total.losses === Number(oldTotal.losses)) return;
+    await loadPublicEloProfile(id, entry.profile, latest.name, true, html);
+  })().catch((error) => {
+    console.warn("ELOBoard profile update check unavailable:", id, error.message);
+  }).finally(() => publicProfileProbePromises.delete(id));
+  publicProfileProbePromises.set(id, request);
+}
+function profileRevisionFor(profile) {
+  const id = String(profile?.wrId || "");
+  for (const key of ["api:" + id, "public:" + id]) {
+    const entry = profileCache.get(key);
+    if (entry?.profile === profile) return entry.cacheTime;
+  }
+  return 0;
+}
 function playersFromMatches(matches) {
   const map = new Map();
   for (const match of matches) {
@@ -925,24 +1791,24 @@ async function searchMenPlayerDirect(name) {
 }
 
 async function searchAllPlayerCandidates(name, force = false) {
+  if (force) {
+    playerCandidateResults.delete(normalizeName(name));
+    return searchAllPlayerCandidatesUncached(name, force);
+  }
+  return reuseShortResult(
+    playerCandidateResults, playerCandidateRequests, normalizeName(name), 60 * 1000,
+    () => searchAllPlayerCandidatesUncached(name, false), 200
+  );
+}
+
+async function searchAllPlayerCandidatesUncached(name, force = false) {
   let womenPlayers = [];
-  let womenSearchCompleted = false;
   try {
     womenPlayers = await searchPlayerCandidates(name);
-    womenSearchCompleted = true;
   } catch (error) {
     if (!force) console.warn("Women player search failed; trying men search:", error.message);
   }
   if (womenPlayers.length) return womenPlayers;
-  if (womenSearchCompleted && normalizeName(name).length >= 2) {
-    try {
-      const womenIndexMatches = findPlayers(name, [], await loadPlayerIndex(force))
-        .map((player) => ({ ...player, division: "women" }));
-      if (womenIndexMatches.length) return womenIndexMatches;
-    } catch (error) {
-      if (!force) console.warn("Women player index unavailable; continuing with other sources:", error.message);
-    }
-  }
   let direct = [];
   try {
     direct = await searchMenPlayerDirect(name);
@@ -961,7 +1827,104 @@ async function searchAllPlayerCandidates(name, force = false) {
   }
 }
 
+function publicPlayerInitial(name) {
+  const first = String(name || "").trim()[0] || "";
+  const syllable = first.charCodeAt(0) - 0xac00;
+  if (syllable >= 0 && syllable < 11172) {
+    const initial = "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"[Math.floor(syllable / 588)];
+    return { "ㄲ": "ㄱ", "ㄸ": "ㄷ", "ㅃ": "ㅂ", "ㅆ": "ㅅ", "ㅉ": "ㅈ" }[initial] || initial;
+  }
+  if (/^[a-z0-9]$/i.test(first)) return "A-Z";
+  return first || "기타";
+}
+
+function parsePublicPlayerDirectory(html) {
+  const players = [];
+  const cards = String(html || "").matchAll(/<a\b[^>]*href=["']\/players\/(\d+)["'][^>]*>([\s\S]*?)<\/a>/gi);
+  for (const card of cards) {
+    const nameTag = card[2].match(/<b\b[^>]*class=["'][^"']*__nm["'][^>]*>([\s\S]*?)<\/b>/i);
+    const name = cleanText(nameTag?.[1] || "");
+    if (name) players.push({ name, wrId: card[1], url: apiPlayerUrl(card[1]),
+      source: "eloboard-public" });
+  }
+  return players;
+}
+
+async function loadPublicPlayerDirectory(initial) {
+  const cached = publicPlayerDirectoryCache.get(initial);
+  if (cached && Date.now() - cached.cacheTime < PUBLIC_PLAYER_DIRECTORY_CACHE_MS) return cached.players;
+  if (publicPlayerDirectoryRequests.has(initial)) return publicPlayerDirectoryRequests.get(initial);
+  const request = (async () => {
+    const players = new Map();
+    let maxPages = 1;
+    for (let page = 1; page <= maxPages; page += 1) {
+      const url = "https://eloboard.com/players?initial=" + encodeURIComponent(initial)
+        + (page > 1 ? "&page=" + page : "");
+      const response = await fetchWithRetry(url, {
+        headers: { "User-Agent": "Mozilla/5.0 elo-kitten", "Accept-Language": "ko-KR,ko;q=0.9" }
+      }, 1);
+      if (!response.ok) throw new Error("ELOBoard public player directory response error: " + response.status);
+      const html = await response.text();
+      for (const player of parsePublicPlayerDirectory(html)) players.set(player.wrId, player);
+      if (page === 1) {
+        const pages = [...html.matchAll(/href=["']\/players\?initial=[^"']*?page=(\d+)/gi)]
+          .map((match) => Number(match[1]));
+        maxPages = Math.min(6, Math.max(1, ...pages));
+      }
+    }
+    const result = [...players.values()];
+    publicPlayerDirectoryCache.set(initial, { cacheTime: Date.now(), players: result });
+    return result;
+  })();
+  publicPlayerDirectoryRequests.set(initial, request);
+  try { return await request; }
+  finally { publicPlayerDirectoryRequests.delete(initial); }
+}
+
 async function searchPlayerCandidates(name) {
+  // 새 ELOBoard는 선수 검색 API가 여성·남성을 함께 반환합니다.
+  let apiError = null;
+  try {
+    const players = await fetchEloApi("/players", { q: name });
+    const converted = (Array.isArray(players) ? players : []).map((player) => ({
+      name: String(player.display_name || player.name || ""), wrId: String(player.id || ""),
+      url: apiPlayerUrl(player.id), source: "eloboard-api", division: player.division === "men" ? "men" : "women"
+    })).filter((player) => player.name && player.wrId);
+    const matches = findPlayers(name, [], converted);
+    if (matches.length) return matches;
+  } catch (error) {
+    apiError = error;
+  }
+  // 이름 검색이 빈 배열을 돌려주는 경우에도 저장된 선수 번호로 조회할 수 있어야 합니다.
+  const saved = await cachedProfileForName(name);
+  if (saved?.wrId && normalizeName(saved.name) === normalizeName(name)) {
+    return [{ name: saved.name, wrId: String(saved.wrId), url: apiPlayerUrl(saved.wrId),
+      source: "eloboard-public", division: saved.division === "men" ? "men" : "women" }];
+  }
+  const key = normalizeName(name);
+  const rosterCandidates = (tierRosterCache?.players || []).flatMap((player) => {
+    const id = String(player.profileUrl || "").match(/eloboard\.com\/players\/(\d+)/)?.[1];
+    return id && normalizeName(player.name).includes(key)
+      ? [{ name: player.name, wrId: id, url: apiPlayerUrl(id), source: "eloboard-public",
+          division: player.division === "men" ? "men" : "women" }]
+      : [];
+  });
+  if (rosterCandidates.length) return findPlayers(name, [], rosterCandidates);
+  // 운영 티어표가 옛 대학 주소를 유지해도, 별도 보관한 새 선수 번호로 조회합니다.
+  const indexedCandidates = savedEloPlayerIds.flatMap(([playerName, id, division]) =>
+    id && normalizeName(playerName).includes(key)
+      ? [{ name: playerName, wrId: String(id), url: apiPlayerUrl(id), source: "eloboard-public",
+          division: division === "men" ? "men" : "women" }]
+      : []);
+  if (indexedCandidates.length) return findPlayers(name, [], indexedCandidates);
+  // 전적이 적거나 새로 등록된 선수는 저장된 명단에 없을 수 있어 공개 선수 목록을 확인합니다.
+  try {
+    const publicCandidates = findPlayers(name, [], await loadPublicPlayerDirectory(publicPlayerInitial(name)));
+    if (publicCandidates.length) return publicCandidates;
+  } catch (error) {
+    console.warn("ELOBoard public player directory unavailable:", error.message);
+  }
+  if (apiError) console.warn("ELOBoard API player search unavailable; trying legacy search:", apiError.message);
   const searchUrl = BJ_LIST_URL + "&sfl=wr_subject&stx=" + encodeURIComponent(name);
   const response = await fetchWithRetry(searchUrl, {
     headers: {
@@ -1124,21 +2087,37 @@ function parseProfileRows(html, baseUrl = BOARD_URL) {
 function mergeProfileRows(...rowGroups) {
   const seen = new Set();
   return rowGroups.flat().filter((row) => {
-    const key = row.archiveIndex
-      ? "elo-archive:" + row.archiveIndex
-      : row.url || [row.date, row.opponent, row.map, row.elo, row.format, row.memo].join("|");
+    const key = row.url || [row.date, row.opponent, row.map, row.elo, row.format, row.memo].join("|");
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
   }).sort((a, b) => {
-    const byDate = String(b.date || "").localeCompare(String(a.date || ""));
-    if (byDate) return byDate;
-    if (a.source === "manual" && b.source === "elo-archive") return -1;
-    if (b.source === "manual" && a.source === "elo-archive") return 1;
-    if (a.archiveIndex && b.archiveIndex) return a.archiveIndex - b.archiveIndex;
-    return 0;
+    const dateOrder = String(b.date || "").localeCompare(String(a.date || ""));
+    if (dateOrder) return dateOrder;
+    // 구글시트 행은 같은 날짜의 기존 최초 저장본보다 항상 최신으로 표시합니다.
+    return Number(b.source === "sheet") - Number(a.source === "sheet");
   });
 }
+
+// 이아깽은 ELOBoard 차단 기간에도 수술대의 최초 저장본과 관리 시트의 새 행만 사용합니다.
+// 저장은 한 줄(JSON)이라 경기 수가 늘어도 DB 연결/조회 횟수는 매우 작습니다.
+const IAKKANG_BASELINE = {
+  total: { games: 1657, wins: 890, losses: 767 },
+  women: { games: 1590, wins: 858, losses: 732 },
+  mixed: { games: 67, wins: 32, losses: 35 },
+  raceTotals: {
+    women: {
+      Z: { games: 868, wins: 465, losses: 403 },
+      P: { games: 685, wins: 373, losses: 312 },
+      T: { games: 37, wins: 20, losses: 17 }
+    },
+    mixed: {
+      Z: { games: 1, wins: 1, losses: 0 },
+      P: { games: 64, wins: 31, losses: 33 },
+      T: { games: 2, wins: 0, losses: 2 }
+    }
+  }
+};
 
 function recordRate(record) {
   const games = Number(record?.games || 0);
@@ -1147,77 +2126,212 @@ function recordRate(record) {
   return { games, wins, losses, rate: games ? Math.round((wins / games) * 1000) / 10 : 0 };
 }
 
+function cloneRecord(record) {
+  return { games: Number(record?.games || 0), wins: Number(record?.wins || 0), losses: Number(record?.losses || 0) };
+}
+
+function addRecord(record, elo) {
+  record.games += 1;
+  if (Number(elo) > 0) record.wins += 1;
+  else if (Number(elo) < 0) record.losses += 1;
+}
+
+function iakkangMatchKey(row) {
+  return [
+    String(row?.date || "").slice(0, 10),
+    normalizeName(row?.opponent),
+    String(row?.opponentRace || "").toUpperCase(),
+    String(row?.map || "").trim().toLowerCase(),
+    Number(row?.elo) > 0 ? "W" : "L",
+    String(row?.format || "").trim().toLowerCase(),
+    String(row?.memo || "").trim().toLowerCase(),
+    String(row?.eloText || "").trim()
+  ].join("|");
+}
+
 function iakkangManualDuplicateKey(row) {
+  const result = row?.result === "승" || row?.result === "패"
+    ? row.result
+    : Number(row?.elo) > 0 ? "승" : Number(row?.elo) < 0 ? "패" : "";
+  const rawEvent = String(row?.eventType || "").trim();
+  const eventType = ["스폰", "대학대전", "팀리그", "프로리그", "개인리그", "미니대전", "CK", "대회"]
+    .find((category) => rawEvent.includes(category)) || rawEvent.toLowerCase();
   return [
     String(row?.date || "").slice(0, 10), normalizeName(row?.opponent),
-    String(row?.map || "").trim().toLowerCase(),
-    iakkangResult(row), String(row?.format || "").trim().toLowerCase(),
-    iakkangEventCategory(row),
+    String(row?.map || "").trim().toLowerCase(), result,
+    String(row?.format || "").trim().toLowerCase(), eventType,
     String(row?.eventDetail || "").trim().toLowerCase(),
     String(row?.teamMatch || "").trim().toLowerCase(),
     String(row?.format || "").trim() === "단판" ? "1" : String(row?.setNumber || "")
   ].join("|");
 }
 
-function iakkangEventCategory(row) {
-  const label = String(row?.eventType || "").trim();
-  const categories = ["스폰", "대학대전", "팀리그", "프로리그", "개인리그", "미니대전", "CK", "대회"];
-  const known = categories.find((category) => label.includes(category));
-  if (known) return known;
-  if (["컵", "예선", "강", "토너먼트", "리그"].some((keyword) => label.includes(keyword))) return "대회";
-  return label.toLowerCase();
-}
-
-function iakkangResult(row) {
-  if (row?.result === "승" || row?.result === "패") return row.result;
-  return Number(row?.elo) > 0 ? "승" : Number(row?.elo) < 0 ? "패" : "";
-}
-
-function readBundledIakkangArchive() {
-  try {
-    const archive = JSON.parse(fs.readFileSync(IAKKANG_ARCHIVE_FILE, "utf8"));
-    if (String(archive?.player?.eloboardId) !== IAKKANG_WR_ID || !Array.isArray(archive.records) || archive.records.length !== 1823) {
-      throw new Error("이아깽 로컬 전적 보관본 검증에 실패했습니다.");
-    }
-    const matches = archive.records.map((record) => {
-      const sourceRowHtml = String(record.sourceRowHtml || "");
-      const deltaText = cleanText(sourceRowHtml.match(/__dlt[^>]*>([\s\S]*?)<\/span>/)?.[1] || "");
-      const magnitude = Number(deltaText.replace(/[^\d.]/g, "")) || 0;
-      const result = record.result === "승" ? "승" : "패";
-      return {
-        archiveIndex: Number(record.recordNo),
-        date: String(record.date || "").slice(0, 10),
-        opponent: String(record.opponent || "").trim(),
-        opponentRace: String(record.opponentRace || "").toUpperCase(),
-        opponentId: String(record.opponentPlayerId || ""),
-        opponentUrl: record.opponentPlayerId ? "https://eloboard.com/players/" + record.opponentPlayerId : "",
-        map: String(record.map || ""),
-        elo: magnitude ? (result === "승" ? magnitude : -magnitude) : 0,
-        eloText: deltaText,
-        result,
-        format: String(record.matchFormat || ""),
-        memo: "",
-        eventType: String(record.eventType || ""),
-        eventId: String(record.eventId || ""),
-        teamMatch: String(record.teamMatch || ""),
-        setNumber: String(record.setNumber || ""),
-        source: "elo-archive",
-        url: "elo-archive:627:" + record.recordNo
-      };
-    });
-    if (matches.some((row) => !/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !row.opponent || !row.format || !row.eventType)) {
-      throw new Error("이아깽 로컬 보관본에 필수 전적 항목이 빠져 있습니다.");
-    }
-    return {
-      archiveVersion: 1,
-      archiveCapturedAt: archive.capturedAt || "2026-12-08",
-      matches,
-      importedAt: archive.capturedAt || "2026-12-08"
-    };
-  } catch (error) {
-    console.error("Could not load bundled Iakkang archive:", error.message);
-    return null;
+function mergeIakkangManualRecords(profile, state) {
+  const manualRows = (state?.matches || []).filter((row) => row.source === "manual");
+  if (!manualRows.length) return profile;
+  const matchKey = (row) => [
+    String(row?.date || "").slice(0, 10), normalizeName(row?.opponent),
+    String(row?.map || "").trim().toLowerCase(),
+    row?.result === "승" || Number(row?.elo) > 0 ? "승" : row?.result === "패" || Number(row?.elo) < 0 ? "패" : ""
+  ].join("|");
+  const apiOccurrences = new Map();
+  for (const row of profile.matches || []) {
+    const key = matchKey(row);
+    apiOccurrences.set(key, (apiOccurrences.get(key) || 0) + 1);
   }
+  const missing = [];
+  for (const row of manualRows) {
+    const key = matchKey(row);
+    const count = apiOccurrences.get(key) || 0;
+    if (count > 0) {
+      apiOccurrences.set(key, count - 1);
+      continue;
+    }
+    missing.push(row);
+  }
+  if (!missing.length) return profile;
+  const total = cloneRecord(profile.total);
+  const women = profile.women ? cloneRecord(profile.women) : null;
+  const combinedRaces = { ...(profile.raceTotals?.combined || {}) };
+  const womenRaces = { ...(profile.raceTotals?.women || {}) };
+  for (const row of missing) {
+    const result = row.result === "승" || Number(row.elo) > 0 ? 1 : row.result === "패" || Number(row.elo) < 0 ? -1 : 0;
+    if (!result) continue;
+    addRecord(total, result);
+    if (women) addRecord(women, result);
+    const race = String(row.opponentRace || "").toUpperCase();
+    if (["T", "Z", "P"].includes(race)) {
+      const combined = cloneRecord(combinedRaces[race]);
+      addRecord(combined, result);
+      combinedRaces[race] = recordRate(combined);
+      if (women) {
+        const raceRecord = cloneRecord(womenRaces[race]);
+        addRecord(raceRecord, result);
+        womenRaces[race] = recordRate(raceRecord);
+      }
+    }
+  }
+  return {
+    ...profile,
+    total: recordRate(total),
+    women: women ? recordRate(women) : profile.women,
+    raceTotals: {
+      ...(profile.raceTotals || {}),
+      combined: combinedRaces,
+      ...(women ? { women: womenRaces } : {})
+    },
+    matches: mergeProfileRows(profile.matches || [], missing),
+    info: { ...(profile.info || {}), source: "ELOBoard + 수기 등록 전적" }
+  };
+}
+
+function parseSsuIakkangRows(html) {
+  const rows = [];
+  for (const rowHtml of String(html || "").match(/<tr\b[\s\S]*?<\/tr>/gi) || []) {
+    const cells = [...rowHtml.matchAll(/<td\b[^>]*>([\s\S]*?)<\/td>/gi)].map((item) => cleanText(item[1]));
+    if (cells.length < 6 || !/^\d{4}-\d{2}-\d{2}$/.test(cells[0])) continue;
+    const opponentMatch = cells[1].match(/^(.*?)(?:\s*\(([TPZ])\))?$/i);
+    const result = cells[3] === "승" ? 1 : cells[3] === "패" ? -1 : 0;
+    if (!opponentMatch?.[1] || !result) continue;
+    rows.push({
+      date: cells[0],
+      opponent: opponentMatch[1].trim(),
+      opponentRace: String(opponentMatch[2] || "").toUpperCase(),
+      opponentId: "",
+      opponentUrl: "",
+      map: cells[2],
+      elo: result,
+      eloText: cells[3],
+      format: cells[4],
+      memo: cells[5],
+      url: "ssustar:" + cells.join("|"),
+      source: "ssustar"
+    });
+  }
+  return mergeProfileRows(rows);
+}
+
+function parseCsvRows(text) {
+  const output = [];
+  let row = [], value = "", quoted = false;
+  for (let index = 0; index < String(text || "").length; index += 1) {
+    const char = text[index];
+    const next = text[index + 1];
+    if (char === '"' && quoted && next === '"') { value += '"'; index += 1; continue; }
+    if (char === '"') { quoted = !quoted; continue; }
+    if (char === "," && !quoted) { row.push(value); value = ""; continue; }
+    if ((char === "\n" || char === "\r") && !quoted) {
+      if (char === "\r" && next === "\n") index += 1;
+      row.push(value); value = "";
+      if (row.some((cell) => String(cell).trim())) output.push(row);
+      row = [];
+      continue;
+    }
+    value += char;
+  }
+  row.push(value);
+  if (row.some((cell) => String(cell).trim())) output.push(row);
+  const headers = (output.shift() || []).map((item) => String(item).trim());
+  return output.map((cells) => Object.fromEntries(headers.map((header, index) => [header, String(cells[index] || "").trim()])));
+}
+
+function csvPlayer(value) {
+  const raw = String(value || "").replace(/\s+/g, " ").trim();
+  const race = raw.match(/(?:\s|\()([TPZ])\)?$/i)?.[1]?.toUpperCase() || "";
+  return { name: raw.replace(/\s*\(?[TPZ]\)?\s*$/i, "").trim(), race };
+}
+
+function parseIakkangSheetRows(csv) {
+  const rows = [];
+  for (const item of parseCsvRows(csv)) {
+    const date = String(item["날짜"] || "").match(/^\d{4}-\d{2}-\d{2}/)?.[0] || "";
+    // 현재 시트 형식: 날짜, 상대, 맵, ELO, 경기방식, 메모
+    // ELO의 부호가 이아깽의 승패를 그대로 나타냅니다.
+    const directOpponent = csvPlayer(item["상대"]);
+    const directEloText = String(item["ELO"] || "").replace(/[^0-9.+-]/g, "");
+    const directElo = Number(directEloText);
+    if (date && directOpponent.name && Number.isFinite(directElo)) {
+      rows.push({
+        date,
+        opponent: directOpponent.name,
+        opponentRace: directOpponent.race,
+        opponentId: "",
+        opponentUrl: "",
+        map: String(item["맵"] || "").trim(),
+        elo: directElo,
+        eloText: (directElo >= 0 ? "+" : "-") + Math.abs(directElo).toFixed(1),
+        format: String(item["경기방식"] || "").trim(),
+        memo: String(item["메모"] || "").trim(),
+        url: "sheet:" + [date, directOpponent.name, item["맵"], item["경기방식"], item["메모"], directEloText].join("|"),
+        source: "sheet"
+      });
+      continue;
+    }
+    // 이전 시트 형식(승자·패자)도 계속 지원합니다.
+    const winner = csvPlayer(item["승자"]);
+    const loser = csvPlayer(item["패자"]);
+    const iakkangWon = normalizeName(winner.name) === normalizeName("이아깽");
+    const iakkangLost = normalizeName(loser.name) === normalizeName("이아깽");
+    if (!date || (!iakkangWon && !iakkangLost)) continue;
+    const opponent = iakkangWon ? loser : winner;
+    const eloValue = Math.abs(Number(String(item["ELO"] || "").replace(/[^0-9.]/g, ""))) || 1;
+    const elo = iakkangWon ? eloValue : -eloValue;
+    rows.push({
+      date,
+      opponent: opponent.name,
+      opponentRace: opponent.race,
+      opponentId: "",
+      opponentUrl: "",
+      map: String(item["맵"] || "").trim(),
+      elo,
+      eloText: (elo > 0 ? "+" : "-") + eloValue.toFixed(1),
+      format: String(item["경기방식"] || "").trim(),
+      memo: String(item["메모"] || "").trim(),
+      url: "sheet:" + [date, winner.name, loser.name, item["맵"], item["경기방식"], item["메모"], item["ELO"]].join("|"),
+      source: "sheet"
+    });
+  }
+  return rows;
 }
 
 async function ensureIakkangRecordStore() {
@@ -1236,62 +2350,18 @@ async function ensureIakkangRecordStore() {
 
 async function loadIakkangRecordState() {
   if (iakkangRecordMemory) return iakkangRecordMemory;
-  const archive = readBundledIakkangArchive();
-  if (!tierAdmin.pool) {
-    iakkangRecordMemory = archive;
-    return archive;
-  }
-  try {
-    await ensureIakkangRecordStore();
-    const result = await tierAdmin.pool.query("SELECT payload FROM imported_player_records WHERE player_key=$1", ["iakkang"]);
-    const payload = result.rows[0]?.payload;
-    if (payload?.archiveVersion === 1 && Array.isArray(payload.matches) && payload.matches.length >= 1823) {
-      iakkangRecordMemory = payload;
-      return payload;
-    }
-    if (archive) {
-      const latestArchiveDate = archive.matches[0]?.date || "";
-      const oldMatches = Array.isArray(payload?.matches) ? payload.matches : [];
-      const known = new Set(archive.matches.map(iakkangManualDuplicateKey));
-      const additional = oldMatches.filter((row) => row.source === "manual"
-        || (row.source === "sheet" && String(row.date || "") > latestArchiveDate)).filter((row) => {
-          const key = iakkangManualDuplicateKey(row);
-          if (known.has(key)) return false;
-          known.add(key);
-          return true;
-        });
-      const additionalSet = new Set(additional);
-      const state = {
-        ...archive,
-        matches: mergeProfileRows(archive.matches, additional),
-        legacyMatches: [...(Array.isArray(payload?.legacyMatches) ? payload.legacyMatches : []), ...oldMatches.filter((row) => !additionalSet.has(row) && row.source !== "elo-archive")],
-        sheetImportedAt: payload?.sheetImportedAt || ""
-      };
-      try {
-        return await saveIakkangRecordState(state);
-      } catch (error) {
-        console.warn("Could not persist bundled Iakkang archive yet; serving the verified local copy:", error.message);
-        iakkangRecordMemory = state;
-        return state;
-      }
-    }
-    if (payload && Array.isArray(payload.matches)) {
-      iakkangRecordMemory = payload;
-      return payload;
-    }
-    return null;
-  } catch (error) {
-    if (archive) {
-      console.warn("Iakkang record database unavailable; serving bundled archive:", error.message);
-      iakkangRecordMemory = archive;
-      return archive;
-    }
-    throw error;
-  }
+  if (!tierAdmin.pool) return null;
+  await ensureIakkangRecordStore();
+  const result = await tierAdmin.pool.query("SELECT payload FROM imported_player_records WHERE player_key=$1", ["iakkang"]);
+  const payload = result.rows[0]?.payload;
+  if (!payload || !Array.isArray(payload.matches)) return null;
+  iakkangRecordMemory = payload;
+  return payload;
 }
 
 async function saveIakkangRecordState(state, database = tierAdmin.pool) {
   await ensureIakkangRecordStore();
+  if (!database) throw new Error("전적 저장소가 연결되지 않았습니다.");
   const payload = { ...state, matches: mergeProfileRows(state.matches || []), updatedAt: new Date().toISOString() };
   await database.query(`
     INSERT INTO imported_player_records (player_key, payload, updated_at) VALUES ($1, $2::jsonb, NOW())
@@ -1299,50 +2369,75 @@ async function saveIakkangRecordState(state, database = tierAdmin.pool) {
   `, ["iakkang", JSON.stringify(payload)]);
   iakkangRecordMemory = payload;
   profileCache.delete(IAKKANG_WR_ID);
+  profileCache.delete(IAKKANG_API_ID);
+  profileCache.delete("api:" + IAKKANG_API_ID);
   return payload;
 }
 
 function iakkangProfileFromState(state) {
   if (!state?.matches?.length) return null;
-  const matches = mergeProfileRows(state.matches);
-  const total = { games: 0, wins: 0, losses: 0 };
-  const combinedRaceTotals = { T: { games: 0, wins: 0, losses: 0 }, Z: { games: 0, wins: 0, losses: 0 }, P: { games: 0, wins: 0, losses: 0 } };
-  for (const row of matches) {
-    const result = iakkangResult(row);
-    if (!result) continue;
-    total.games += 1;
-    total[result === "승" ? "wins" : "losses"] += 1;
-    const race = String(row.opponentRace || "").toUpperCase();
-    if (combinedRaceTotals[race]) {
-      combinedRaceTotals[race].games += 1;
-      combinedRaceTotals[race][result === "승" ? "wins" : "losses"] += 1;
-    }
+  const total = cloneRecord(IAKKANG_BASELINE.total);
+  const women = cloneRecord(IAKKANG_BASELINE.women);
+  const mixed = cloneRecord(IAKKANG_BASELINE.mixed);
+  const raceTotals = { women: {}, mixed: {}, combined: {} };
+  for (const division of ["women", "mixed"]) {
+    for (const race of ["T", "Z", "P"]) raceTotals[division][race] = cloneRecord(IAKKANG_BASELINE.raceTotals[division][race]);
   }
+  // 최초 저장본은 기준 수치에 포함되어 있으므로 시트·수기 추가분만 합산합니다.
+  for (const row of state.matches.filter((item) => item.source === "sheet" || item.source === "manual")) {
+    const division = "women";
+    const race = ["T", "Z", "P"].includes(String(row.opponentRace || "").toUpperCase()) ? String(row.opponentRace).toUpperCase() : "";
+    const elo = Number(row.elo) || (row.result === "승" ? 1 : row.result === "패" ? -1 : 0);
+    addRecord(total, elo); addRecord(women, elo);
+    if (race) addRecord(raceTotals[division][race], elo);
+  }
+  for (const race of ["T", "Z", "P"]) {
+    const womenRace = raceTotals.women[race];
+    const mixedRace = raceTotals.mixed[race];
+    raceTotals.combined[race] = {
+      games: womenRace.games + mixedRace.games,
+      wins: womenRace.wins + mixedRace.wins,
+      losses: womenRace.losses + mixedRace.losses
+    };
+  }
+  const matches = mergeProfileRows(state.matches);
   return {
-    wrId: IAKKANG_WR_ID,
+    wrId: IAKKANG_API_ID,
     name: "이아깽",
     race: "테란",
-    url: "",
+    url: apiPlayerUrl(IAKKANG_API_ID),
     image: "https://profile.img.sooplive.co.kr/LOGO/2a/2ahgo1203/2ahgo1203.jpg",
     broadcastId: "2ahgo1203",
     broadcastUrl: "https://play.sooplive.co.kr/2ahgo1203",
-    info: { source: "local EloBoard archive + manually registered matches" },
-    total: recordRate(total),
-    raceTotals: { combined: Object.fromEntries(Object.entries(combinedRaceTotals).map(([race, record]) => [race, recordRate(record)])) },
+    info: { source: "수술대 최초 저장본 + 구글시트·수기 추가 전적" },
+    total: recordRate(total), women: recordRate(women), mixed: recordRate(mixed),
+    raceTotals: Object.fromEntries(Object.entries(raceTotals).map(([key, value]) => [key, Object.fromEntries(Object.entries(value).map(([race, record]) => [race, recordRate(record)]))])),
     recent30: inferRecent30(matches),
     mostMatches: [],
     matches,
     importedRecordStatus: {
       ssuImportedAt: state.ssuImportedAt || "",
       sheetImportedAt: state.sheetImportedAt || "",
-      sourceGames: state.matches.filter((item) => item.source === "elo-archive").length,
-      sheetGames: state.matches.filter((item) => item.source === "manual").length
+      sourceGames: state.matches.filter((item) => item.source === "ssustar").length,
+      sheetGames: state.matches.filter((item) => item.source === "sheet").length,
+      manualGames: state.matches.filter((item) => item.source === "manual").length
     }
   };
 }
 
 async function loadStoredIakkangProfile() {
   return iakkangProfileFromState(await loadIakkangRecordState());
+}
+async function loadIakkangFallbackProfile() {
+  // 전적검색은 ELOBoard의 마지막 정상 수집본만 사용합니다.
+  // 스폰일지 수동 기록이나 옛 수술대 자료를 섞어 총전적을 만들지 않습니다.
+  const snapshot = await cachedProfileForName(AUTO_PLAYER_NAME);
+  if (String(snapshot?.wrId || "") !== IAKKANG_API_ID ||
+      autoDiaryPlayerKey(snapshot?.name) !== autoDiaryPlayerKey(AUTO_PLAYER_NAME) ||
+      !Array.isArray(snapshot.matches) || !snapshot.matches.length || !snapshot.total) {
+    return null;
+  }
+  return snapshot;
 }
 async function fetchWomenRecordRows(playerName, profileUrl) {
   const name = String(playerName || "").trim();
@@ -1382,8 +2477,8 @@ function inferRecent30(rows) {
   for (const row of rows) {
     const date = new Date(row.date + "T00:00:00");
     if (Number.isNaN(date.getTime()) || date < from || date > latest) continue;
-    if (iakkangResult(row) === "승") wins += 1;
-    if (iakkangResult(row) === "패") losses += 1;
+    if (row.elo > 0) wins += 1;
+    if (row.elo < 0) losses += 1;
   }
   return { wins, losses, games: wins + losses };
 }
@@ -1447,6 +2542,12 @@ async function loadProfile(wrId, force = false) {
   if (profilePromises.has(cacheKey)) return profilePromises.get(cacheKey);
   const promise = (async () => {
     try {
+      // ELOBoard가 새 API로 전환되어, 현재 선수 번호와 경기 목록은 API를 우선 사용합니다.
+      try {
+        return await loadApiProfile(wrId, force);
+      } catch (apiError) {
+        console.warn("ELOBoard API profile unavailable; trying legacy profile:", apiError.message);
+      }
       const response = await fetchWithRetry(
         playerUrl(wrId),
         { headers: { "User-Agent": "Mozilla/5.0 eloboard-women-search", "Accept-Language": "ko-KR,ko;q=0.9,en;q=0.8" } },
@@ -1460,9 +2561,8 @@ async function loadProfile(wrId, force = false) {
       const womenRows = await fetchWomenRecordRows(profile.name, profile.url);
       profile.matches = mergeProfileRows(womenRows, profile.matches);
       profile.recent30 = inferRecent30(profile.matches);
-      Object.assign(profile, await supplementProfileFromSnapshot(profile));
       profileCache.set(cacheKey, { cacheTime: Date.now(), profile });
-      if (profile.matches.length) void rememberProfileSnapshot(profile);
+      void rememberProfileSnapshot(profile);
       return profile;
     } catch (error) {
       if (cached?.profile) return { ...cached.profile, stale: true };
@@ -1484,6 +2584,13 @@ async function loadMenProfile(wrId, force = false, playerName = "") {
   if (profilePromises.has(cacheKey)) return profilePromises.get(cacheKey);
   const promise = (async () => {
     try {
+      try {
+        const profile = await loadApiProfile(wrId, force);
+        profile.division = "men";
+        return profile;
+      } catch (apiError) {
+        console.warn("ELOBoard men API profile unavailable; trying legacy profile:", apiError.message);
+      }
       const url = menPlayerUrl(wrId);
       const allRowsPromise = playerName ? fetchMenAllRows(playerName).catch((error) => {
         console.warn("Men all-period rows unavailable:", error.message);
@@ -1517,9 +2624,8 @@ async function loadMenProfile(wrId, force = false, playerName = "") {
         profile.matches = mergeProfileRows(profile.matches);
       }
       profile.recent30 = inferRecent30(profile.matches);
-      Object.assign(profile, await supplementProfileFromSnapshot(profile));
       profileCache.set(cacheKey, { cacheTime: Date.now(), profile });
-      if (profile.matches.length) void rememberProfileSnapshot(profile);
+      void rememberProfileSnapshot(profile);
       return profile;
     } catch (error) {
       if (cached?.profile) return { ...cached.profile, stale: true };
@@ -1593,22 +2699,56 @@ function parseMatchupRows(html, main, opponent) {
     maps: matches.slice(0, 6).map((match) => ({ map: match.map, result: match.result, date: match.date.slice(4, 6) + "." + match.date.slice(6, 8) }))
   };
 }
-async function loadMatchupPlayers() {
-  const response = await fetch(MATCHUP_LIST_URL, { headers: { "User-Agent": "Mozilla/5.0 elo-kitten matchup", "Accept-Language": "ko-KR,ko;q=0.9" } });
-  if (!response.ok) throw new Error("선수 목록 응답 오류: " + response.status);
-  const html = await response.text();
-  const select = html.match(/<select[^>]+name=["']player_1["'][\s\S]*?<\/select>/i)?.[0] || "";
-  return [...select.matchAll(/<option[^>]+value=["']([^"']+)["'][^>]*>([^<]+)<\/option>/gi)]
-    .map((match) => {
-      const parts = cleanText(match[2]).split("|");
-      const raceText = (parts[1] || "").toLowerCase();
-      return { name: (parts[0] || "").trim(), race: raceText.startsWith("t") ? "T" : raceText.startsWith("z") ? "Z" : "P" };
-    })
+async function loadMatchupPlayers(query = "") {
+  // 기존 search_list 주소는 새 ELOBoard에서 더 이상 선수 목록을 제공하지 않습니다.
+  // 상대전적 탭도 전적검색과 같은 새 선수 API를 사용합니다.
+  const keyword = String(query || "").trim();
+  let apiPlayers = [];
+  try {
+    const players = await fetchEloApi("/players", keyword
+      ? { q: keyword }
+      : { division: "women", limit: 200, offset: 0 });
+    apiPlayers = (Array.isArray(players) ? players : []).map((player) => ({
+      name: String(player.display_name || player.name || "").trim(),
+      race: String(player.main_race || "P").toUpperCase(),
+      wrId: String(player.id || ""),
+      url: apiPlayerUrl(player.id)
+    })).filter((player) => player.name && player.wrId);
+  } catch { /* 저장된 티어 명단으로 계속 검색합니다. */ }
+  if (apiPlayers.length) return apiPlayers;
+  const roster = applyMenTierDisplayNames(await loadTierRoster(false));
+  return roster.filter((player) => !keyword || normalizeName(player.name).includes(normalizeName(keyword)))
+    .map((player) => ({ name: player.name, race: player.race || "P",
+      wrId: universityApiPlayerId(player), url: player.profileUrl || "" }))
     .filter((player) => player.name);
 }
 async function findMatchupProfile(name) {
-  const players = await searchPlayerCandidates(name);
-  return players[0]?.wrId ? loadProfile(players[0].wrId) : null;
+  const key = normalizeName(name);
+  const cached = matchupProfileCache.get(key);
+  if (cached && Date.now() - cached.cacheTime < CACHE_MS) return cached.profile;
+  if (matchupProfilePromises.has(key)) return matchupProfilePromises.get(key);
+  const task = (async () => {
+    const players = await searchAllPlayerCandidates(name);
+    const selected = players.find((player) => normalizeName(player.name) === key) || players[0];
+    if (!selected?.wrId) return null;
+    const shared = sharedProfileEntry(selected.wrId)?.profile;
+    const current = shared || parsePublicEloProfile(
+      await fetchPublicEloProfileHtml(selected.wrId), selected.wrId,
+      await cachedProfileForName(selected.name));
+    if (!current?.name || normalizeName(current.name) === "eloboard" ||
+        (normalizeName(current.name) !== key && normalizeName(selected.name) !== key)) {
+      throw new Error("ELOBoard 선수 이름이 검색한 선수와 일치하지 않습니다.");
+    }
+    const profile = { ...current, name: selected.name };
+    if (profile) matchupProfileCache.set(key, { cacheTime: Date.now(), profile });
+    return profile;
+  })();
+  matchupProfilePromises.set(key, task);
+  try {
+    return await task;
+  } finally {
+    matchupProfilePromises.delete(key);
+  }
 }
 async function loadMatchupPhotos(rawNames) {
   const names = [...new Set((rawNames || []).map((name) => String(name || "").trim()).filter(Boolean))].slice(0, 24);
@@ -1647,15 +2787,63 @@ function recentOpponentRecommendations(profile, days = 90) {
   }
   return [...opponents.values()].sort((a, b) => b.games - a.games || b.lastPlayed.localeCompare(a.lastPlayed) || a.name.localeCompare(b.name, "ko"));
 }
+function matchupResult(row) {
+  const result = String(row?.result || "").trim();
+  if (result === "승" || result === "패") return result;
+  return Number(row?.elo || 0) > 0 ? "승" : Number(row?.elo || 0) < 0 ? "패" : "";
+}
+function matchupDateText(value) {
+  const date = String(value || "");
+  return /^\d{4}-\d{2}-\d{2}$/.test(date) ? date.slice(5).replace("-", ".") : date || "-";
+}
+function matchupTally(rows) {
+  let wins = 0;
+  let losses = 0;
+  for (const row of rows) {
+    if (matchupResult(row) === "승") wins += 1;
+    if (matchupResult(row) === "패") losses += 1;
+  }
+  return [wins, losses];
+}
 async function fetchMatchup(main, opponent) {
-  const body = new URLSearchParams({ wr_1: main, wr_2: opponent, sear: "", b_id: "eloboard" });
-  const response = await fetch(MATCHUP_SEARCH_URL, {
-    method: "POST",
-    headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "User-Agent": "Mozilla/5.0 elo-kitten matchup" },
-    body
+  const [mainProfile, opponentProfile] = await Promise.all([
+    findMatchupProfile(main), findMatchupProfile(opponent)
+  ]);
+  if (!mainProfile || !opponentProfile) throw new Error("선수 정보를 찾지 못했습니다.");
+  // 프로필을 불러올 때 이미 받은 전체 상대전적을 재사용합니다.
+  // 대학대결의 여러 조합마다 같은 API를 다시 호출하지 않아 429를 막습니다.
+  const rivals = Array.isArray(mainProfile.rivals) ? mainProfile.rivals : [];
+  const opponentKey = normalizeName(opponentProfile.name);
+  const directRows = (mainProfile.matches || []).filter((row) =>
+    String(row.opponentId || "") === String(opponentProfile.wrId)
+    || normalizeName(row.opponent) === opponentKey
+  );
+  const rival = (Array.isArray(rivals) ? rivals : []).find((item) =>
+    String(item.player_id || "") === String(opponentProfile.wrId)
+    || normalizeName(item.name) === opponentKey
+  );
+  const official = await fetchPublicRivalById(mainProfile.wrId, opponentProfile.wrId)
+    .catch((error) => { if (!rival && !directRows.length) throw error; return null; });
+  const total = official ? [official.overall.wins, official.overall.losses]
+    : rival ? [Number(rival.wins || 0), Number(rival.losses || 0)] : matchupTally(directRows);
+  const cutoff = new Date();
+  cutoff.setHours(0, 0, 0, 0);
+  cutoff.setDate(cutoff.getDate() - 90);
+  const recentRows = directRows.filter((row) => {
+    const date = new Date(String(row.date || "") + "T00:00:00+09:00");
+    return !Number.isNaN(date.getTime()) && date >= cutoff;
   });
-  if (!response.ok) throw new Error("상대전적 응답 오류: " + response.status);
-  return parseMatchupRows(await response.text(), main, opponent);
+  const latest = [directRows[0]?.date, rival?.last_played_on, official?.recentMatches?.[0]?.date]
+    .filter(Boolean).sort().at(-1) || "";
+  return {
+    main: mainProfile.name,
+    opponent: opponentProfile.name,
+    total,
+    recent: official?.recent90 ? [official.recent90.wins, official.recent90.losses] : matchupTally(recentRows),
+    recentPartial: Boolean(official && !official.recent90),
+    lastPlayed: latest ? String(latest).replace(/-/g, ".") : "경기 없음",
+    maps: directRows.slice(0, 6).map((row) => ({ map: row.map || "-", result: matchupResult(row), date: matchupDateText(row.date) }))
+  };
 }
 function selectOptions(html, name) {
   const select = html.match(new RegExp("<select[^>]+(?:name|id)=[\"']" + name + "[\"'][\\s\\S]*?<\\/select>", "i"))?.[0] || "";
@@ -1663,10 +2851,16 @@ function selectOptions(html, name) {
     .map((match) => ({ value: cleanText(match[1]), label: cleanText(match[2]) })).filter((item) => item.value.trim());
 }
 async function loadMenOptions() {
-  const response = await fetch(MEN_LIST_URL, { headers: { "User-Agent": "Mozilla/5.0 elo-kitten men records", "Accept-Language": "ko-KR,ko;q=0.9" } });
-  if (!response.ok) throw new Error("남성 선수 목록 응답 오류: " + response.status);
-  const html = await response.text();
-  return { players: selectOptions(html, "wr_3").map((item) => item.label), maps: selectOptions(html, "wr_subject").map((item) => item.label) };
+  // 기존 men/bbs 검색 주소는 새 ELOBoard에서 더 이상 전적 검색을 제공하지 않습니다.
+  // 자동완성은 가볍게 첫 목록만 사용하고, 실제 선수 확인은 아래 새 API 검색으로 합니다.
+  const players = await fetchEloApi("/players", { division: "men", limit: 200, offset: 0 });
+  return {
+    players: [...new Set((Array.isArray(players) ? players : [])
+      .filter((player) => player.division === "men")
+      .map((player) => String(player.display_name || player.name || "").trim())
+      .filter(Boolean))].sort((a, b) => a.localeCompare(b, "ko")),
+    maps: []
+  };
 }
 function parseMenPairRecord(html, player1, player2) {
   let wins = 0;
@@ -1722,11 +2916,47 @@ function parseMenRecord(html, filters = {}) {
   return { raceRecords, opponents };
 }
 async function fetchMenRecords(filters) {
-  const body = new URLSearchParams({ wr_1: filters.startDate || "", wr_2: filters.endDate || "", wr_3: filters.player1 || " ", wr_4: filters.player2 || " ", wr_5: filters.memo || "", wr_6: filters.inputBy || "", wr_subject: filters.map || " ", sear: "", b_id: "eloboard" });
-  if (filters.proLeague) body.set("wr_8", "1");
-  const response = await fetch(MEN_SEARCH_URL, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8", "User-Agent": "Mozilla/5.0 elo-kitten men records" }, body });
-  if (!response.ok) throw new Error("남성전적 응답 오류: " + response.status);
-  return parseMenRecord(await response.text(), filters);
+  const player1Name = String(filters.player1 || "").trim();
+  const player2Name = String(filters.player2 || "").trim();
+  if (!player1Name || !player2Name) throw new Error("플레이어 1과 플레이어 2의 이름을 모두 입력해 주세요.");
+
+  // 새 사이트는 /api/players 검색 결과에 남녀 선수가 함께 있으므로, 남성만 정확히 고릅니다.
+  const findMenProfile = async (name) => {
+    const candidates = await fetchEloApi("/players", { q: name });
+    const normalized = normalizeName(name);
+    const men = (Array.isArray(candidates) ? candidates : []).filter((player) => player.division === "men");
+    const selected = men.find((player) => normalizeName(player.display_name || player.name) === normalized) || men[0];
+    if (!selected?.id) throw new Error("새 ELOBoard에서 남성 선수 '" + name + "'을 찾지 못했습니다.");
+    const profile = await loadApiProfile(selected.id);
+    profile.division = "men";
+    return profile;
+  };
+
+  const [player1, player2] = await Promise.all([findMenProfile(player1Name), findMenProfile(player2Name)]);
+  const opponentKey = normalizeName(player2.name);
+  const directRows = player1.matches
+    .filter((row) => String(row.opponentId) === String(player2.wrId) || normalizeName(row.opponent) === opponentKey)
+    .sort((a, b) => String(b.date).localeCompare(String(a.date)));
+  const rivals = await fetchEloApi("/players/" + encodeURIComponent(player1.wrId) + "/stats/rivals", { q: player2.name }).catch(() => []);
+  const rival = (Array.isArray(rivals) ? rivals : []).find((item) => String(item.player_id) === String(player2.wrId)
+    || normalizeName(item.name) === opponentKey);
+  const wins = rival ? Number(rival.wins || 0) : directRows.filter((row) => row.result === "승").length;
+  const losses = rival ? Number(rival.losses || 0) : directRows.filter((row) => row.result === "패").length;
+  const games = wins + losses;
+  const matches = directRows.map((row) => ({
+    date: row.date, winner: row.result === "승" ? player1.name : player2.name,
+    loser: row.result === "패" ? player1.name : player2.name,
+    map: row.map, elo: row.eloText || row.elo, format: row.format, memo: row.memo
+  }));
+  return {
+    raceRecords: [],
+    opponents: [{
+      name: player2Name, race: player2.race, player1Race: player1.race,
+      wins, losses, rate: games ? Math.round((wins / games) * 1000) / 10 : 0,
+      eloPoint: "-", player1Elo: player1.info?.elo || "", opponentElo: player2.info?.elo || "",
+      player1Image: player1.image || "", opponentImage: player2.image || "", matches
+    }]
+  };
 }
 async function fetchMenAllRows(playerName) {
   const body = new URLSearchParams({ wr_1: "", wr_2: "", wr_3: playerName || " ", wr_4: " ", wr_5: "", wr_6: "", wr_subject: " ", sear: "", b_id: "eloboard" });
@@ -1814,24 +3044,55 @@ async function loadUniversityRoster(name, force = false) {
 }
 
 async function refreshTierRoster() {
-  const universities = await loadUniversities(true);
-  const tierUniversities = [...universities, { name: "연합팀", label: "FA" }];
-  const rosters = await mapConcurrent(tierUniversities, 4, (university) => loadUniversityRoster(university.name, true));
-  const players = new Map();
-  const menTiers = new Set(["갓", "킹", "잭", "조커", "스페이드"]);
-  for (const player of rosters.flat()) {
-    const isWomenTier = player.division === "women" && (/^\d+$/.test(player.tier) || player.tier === "FA");
-    const isMenTier = player.division === "men" && (menTiers.has(player.tier) || player.tier === "FA");
-    if (!isWomenTier && !isMenTier) continue;
-    const pinnedName = PINNED_TIER_DISPLAY_NAMES[normalizeName(player.name)] || player.name;
-    const rosterPlayer = pinnedName === player.name ? player : { ...player, name: pinnedName };
-    const key = rosterPlayer.division + ":" + normalizeName(rosterPlayer.name);
-    const current = players.get(key);
-    if (!current) {
-      players.set(key, { ...rosterPlayer, universities: [rosterPlayer.university] });
-    } else if (!current.universities.includes(rosterPlayer.university)) {
-      current.universities.push(rosterPlayer.university);
+  const previous = tierRosterCache?.players || [];
+  const players = new Map(previous.map((player) => [
+    player.division + ":" + normalizeName(player.division === "men" ? tierDisplayName(player.name) : player.name),
+    player
+  ]));
+  if (players.size !== previous.length) {
+    throw new Error("저장된 명단에 동일한 표시 이름이 있어 자동 갱신을 중단합니다.");
+  }
+  const visiblePlayers = addTierCctvSources(applyTierOverrides(previous));
+  const visibleNames = new Set(visiblePlayers.map((player) => player.division + ":" + normalizeName(player.name)));
+  const visibleBroadcastIds = new Set(visiblePlayers.map((player) => String(player.broadcastId || "").toLowerCase()).filter(Boolean));
+  let tieredApiPlayers = 0;
+  let added = 0;
+  for (const division of ["women", "men"]) {
+    let completed = false;
+    for (let offset = 0; offset < 2000; offset += 200) {
+      const page = await fetchEloApi("/players", { division, limit: 200, offset });
+      if (!Array.isArray(page)) throw new Error("ELOBoard 선수 명단 응답 형식이 올바르지 않습니다.");
+      for (const item of page) {
+        if (item.is_main_race === false) continue;
+        const tier = String(item.tier_label || "").trim().replace(/티어$/, "");
+        if (!(division === "women" && /^[0-9]$/.test(tier)) &&
+            !(division === "men" && ["갓", "킹", "잭", "조커", "스페이드", "베이비"].includes(tier))) continue;
+        tieredApiPlayers += 1;
+        const name = String(item.display_name || item.name || "").trim();
+        const displayName = division === "men" ? tierDisplayName(name) : name;
+        const key = division + ":" + normalizeName(displayName);
+        const broadcastId = String(item.soop_id || "").trim();
+        if (!name || !item.id || players.has(key) || visibleNames.has(key) ||
+            (broadcastId && visibleBroadcastIds.has(broadcastId.toLowerCase()))) continue;
+        const university = String(item.college_name || "").trim() || "연합팀";
+        players.set(key, {
+          name, tier, division, race: String(item.main_race || "").toUpperCase(),
+          university, universities: university === "연합팀" ? [] : [university],
+          image: apiImageUrl(item.thumb_url), profileUrl: apiPlayerUrl(item.id), broadcastId
+        });
+        visibleNames.add(key);
+        if (broadcastId) visibleBroadcastIds.add(broadcastId.toLowerCase());
+        added += 1;
+      }
+      if (page.length < 200) {
+        completed = true;
+        break;
+      }
     }
+    if (!completed) throw new Error("ELOBoard 선수 명단이 끝까지 수집되지 않았습니다.");
+  }
+  if (tieredApiPlayers < 250 || (previous.length && added > previous.length * 0.5)) {
+    throw new Error("ELOBoard 명단 수가 비정상적이어서 저장본을 유지합니다.");
   }
   const tierOrder = new Map([
     ["갓", 0],
@@ -1839,21 +3100,44 @@ async function refreshTierRoster() {
     ["잭", 2],
     ["조커", 3],
     ["스페이드", 4],
-    ...Array.from({ length: 10 }, (_, index) => [String(index), index + 5]),
-    ["FA", 15]
+    ["베이비", 5],
+    ...Array.from({ length: 10 }, (_, index) => [String(index), index + 6]),
+    ["FA", 16]
   ]);
   const tierRank = (tier) => tierOrder.get(tier) ?? Number.MAX_SAFE_INTEGER;
   const data = [...players.values()].sort((a, b) =>
     tierRank(a.tier) - tierRank(b.tier) ||
     a.division.localeCompare(b.division) ||
     a.name.localeCompare(b.name, "ko"));
-  tierRosterCache = { cacheTime: Date.now(), players: data };
+  if (previous.length) {
+    const countByTier = (roster) => {
+      const counts = new Map();
+      for (const player of roster) {
+        const key = player.division + ":" + player.tier;
+        counts.set(key, (counts.get(key) || 0) + 1);
+      }
+      return counts;
+    };
+    const incoming = countByTier(data);
+    const lostTier = [...countByTier(previous)].some(([key, count]) =>
+      count >= 5 && (incoming.get(key) || 0) === 0);
+    if (data.length < previous.length * 0.7 || lostTier) {
+      throw new Error("불완전한 외부 티어 명단이어서 저장본을 유지합니다.");
+    }
+  }
+  tierRosterCache = { cacheTime: Date.now(), source: ELOBOARD_API_URL + "/players", players: data };
   try {
     fs.mkdirSync(path.dirname(TIER_ROSTER_FILE), { recursive: true });
-    fs.writeFileSync(TIER_ROSTER_FILE, JSON.stringify({
+    if (fs.existsSync(TIER_ROSTER_FILE) && !fs.existsSync(TIER_ROSTER_BACKUP_FILE)) {
+      fs.copyFileSync(TIER_ROSTER_FILE, TIER_ROSTER_BACKUP_FILE);
+    }
+    const nextRosterFile = TIER_ROSTER_FILE + ".tmp";
+    fs.writeFileSync(nextRosterFile, JSON.stringify({
       updatedAt: new Date(tierRosterCache.cacheTime).toISOString(),
+      source: tierRosterCache.source,
       players: data
     }, null, 2) + "\n");
+    fs.renameSync(nextRosterFile, TIER_ROSTER_FILE);
   } catch {
     // 읽기 전용 배포 환경에서도 메모리 캐시는 계속 사용합니다.
   }
@@ -1862,7 +3146,10 @@ async function refreshTierRoster() {
 
 async function loadTierRoster(force = false) {
   if (!force && tierRosterCache?.players?.length) {
-    if (koreaDateKey(tierRosterCache.cacheTime) !== koreaDateKey() && !tierRosterPromise) {
+    if (koreaDateKey(tierRosterCache.cacheTime) !== koreaDateKey() &&
+        Date.now() >= tierRosterRetryAt && !tierRosterPromise) {
+      // 외부 명단 응답 오류 중에는 저장본을 유지하며 재시도를 30분 간격으로 제한합니다.
+      tierRosterRetryAt = Date.now() + 30 * 60 * 1000;
       tierRosterPromise = refreshTierRoster().catch(() => tierRosterCache.players).finally(() => {
         tierRosterPromise = null;
       });
@@ -1875,6 +3162,56 @@ async function loadTierRoster(force = false) {
     });
   }
   return tierRosterPromise;
+}
+
+// 대학대결은 별도 대학 명단이 아니라, 화면에 표시되는 티어표와 같은 명단·소속·티어를 사용합니다.
+// 따라서 선수관리에서 소속이나 티어를 바꾸면 대학대결에도 바로 같은 기준으로 반영됩니다.
+async function loadTierBasedUniversityPlayers() {
+  const players = addTierCctvSources(applyTierOverrides(await loadTierRoster(false)));
+  return players.filter((player) => {
+    const universities = Array.isArray(player.universities) ? player.universities : [player.university];
+    return String(player.tier || "").trim() && universities.some((name) => String(name || "").trim() && String(name).trim() !== "연합팀");
+  });
+}
+
+function tierBasedUniversities(players) {
+  const seen = new Set();
+  return players.flatMap((player) => Array.isArray(player.universities) ? player.universities : [player.university])
+    .map((name) => String(name || "").trim())
+    .filter((name) => name && name !== "연합팀" && !seen.has(name) && Boolean(seen.add(name)))
+    .sort((a, b) => a.localeCompare(b, "ko"))
+    .map((name) => ({ name, label: name }));
+}
+
+function tierBasedUniversityRoster(players, university) {
+  const target = normalizeName(university);
+  return players.filter((player) => {
+    const universities = Array.isArray(player.universities) ? player.universities : [player.university];
+    return universities.some((name) => normalizeName(name) === target);
+  });
+}
+
+function universitySharedTiers(rosterA, rosterB) {
+  const tierValue = (value) => String(value || "").trim().replace(/\s*티어$/i, "");
+  const tiersA = new Set(rosterA.map((player) => tierValue(player.tier)).filter(Boolean));
+  const tiersB = new Set(rosterB.map((player) => tierValue(player.tier)).filter(Boolean));
+  const order = new Map([
+    ["갓", 0], ["킹", 1], ["잭", 2], ["조커", 3], ["스페이드", 4],
+    ...Array.from({ length: 10 }, (_, index) => [String(index), index + 5]), ["FA", 20]
+  ]);
+  return [...tiersA].filter((tier) => tiersB.has(tier))
+    .sort((a, b) => (order.get(a) ?? 99) - (order.get(b) ?? 99));
+}
+
+function universityTierMatchups(rosterA, rosterB) {
+  const tierValue = (value) => String(value || "").trim().replace(/\s*티어$/i, "");
+  return universitySharedTiers(rosterA, rosterB).map((tier) => ({
+    tier,
+    homePlayers: rosterA.filter((player) => tierValue(player.tier) === tier)
+      .map((player) => String(player.name || "").trim()).filter(Boolean),
+    awayPlayers: rosterB.filter((player) => tierValue(player.tier) === tier)
+      .map((player) => String(player.name || "").trim()).filter(Boolean)
+  }));
 }
 
 function scheduleChannelRegistrySave() {
@@ -1932,6 +3269,16 @@ function applyMenTierDisplayNames(players) {
     if (!displayName || displayName === player.name) return player;
     return { ...player, realName: player.name, name: displayName };
   });
+}
+
+function applyTierOverrides(players) {
+  return tierAdmin.applyOverrides(applyMenTierDisplayNames(players));
+}
+
+function matchesTierPlayerName(player, name) {
+  const key = normalizeName(name);
+  return normalizeName(player.name) === key ||
+    (player.division === "men" && normalizeName(player.realName) === key);
 }
 
 function addTierCctvSources(players) {
@@ -2209,14 +3556,224 @@ function matchupFromMenResult(result, main, opponent) {
   };
 }
 
-async function fetchUniversityPair(pair) {
-  // 대학 페이지의 문자 티어(갓/킹/잭/조커)는 남성 전적, 숫자 티어는 여성·혼성 전적 체계를 사용한다.
-  // 이미지가 없는 선수도 있어 프로필 이미지 경로보다 티어 표기를 우선한다.
-  const useMen = !/^\d+$/.test(pair.tier);
-  const record = useMen
-    ? matchupFromMenResult(await fetchMenRecords({ player1: pair.playerA.name, player2: pair.playerB.name }), pair.playerA.name, pair.playerB.name)
-    : await fetchMatchup(pair.playerA.name, pair.playerB.name);
-  return { tier: pair.tier, playerA: pair.playerA, playerB: pair.playerB, ...record };
+function universityApiPlayerId(player) {
+  return String(player?.profileUrl || "").match(/\/players\/(\d+)(?:[/?#]|$)/i)?.[1] || "";
+}
+
+async function loadUniversityApiCollegeMembers(university) {
+  const key = normalizeName(university);
+  const cached = universityApiMembersCache.get(key);
+  if (cached && Date.now() - cached.cacheTime < CACHE_MS * 10) return cached.members;
+  if (universityApiMembersPromises.has(key)) return universityApiMembersPromises.get(key);
+  const task = (async () => {
+    let colleges = universityApiCollegesCache;
+    if (!colleges || Date.now() - colleges.cacheTime >= CACHE_MS * 10) {
+      if (!universityApiCollegesPromise) {
+        universityApiCollegesPromise = fetchEloApi("/colleges").then((items) => {
+          if (!Array.isArray(items)) throw new Error("ELOBoard 대학 목록 형식이 올바르지 않습니다.");
+          universityApiCollegesCache = { cacheTime: Date.now(), items };
+          return universityApiCollegesCache;
+        }).finally(() => { universityApiCollegesPromise = null; });
+      }
+      colleges = await universityApiCollegesPromise;
+    }
+    const college = colleges.items.find((item) => normalizeName(item.name) === key);
+    if (!college?.id) return [];
+    const detail = await fetchEloApi("/colleges/" + encodeURIComponent(college.id));
+    const members = Array.isArray(detail?.members) ? detail.members : [];
+    universityApiMembersCache.set(key, { cacheTime: Date.now(), members });
+    return members;
+  })();
+  universityApiMembersPromises.set(key, task);
+  try { return await task; }
+  finally { universityApiMembersPromises.delete(key); }
+}
+
+function universityExactApiPlayer(candidates, player, names) {
+  for (const name of names) {
+    const exact = candidates.filter((item) => normalizeName(item.name) === normalizeName(name));
+    if (exact.length === 1) return exact[0];
+    const division = exact.filter((item) => item.division === player.division);
+    if (division.length === 1) return division[0];
+  }
+  return null;
+}
+
+async function resolveUniversityApiPlayers(players, university) {
+  if (players.every((player) => universityApiPlayerId(player))) return players;
+  let members = [];
+  try { members = await loadUniversityApiCollegeMembers(university); }
+  catch (error) { console.warn("ELOBoard college member lookup unavailable:", error.message); }
+  return mapConcurrent(players, 4, async (player) => {
+    if (universityApiPlayerId(player)) return player;
+    const menRecord = player.division === "men" ? menBroadcastRecord(player.name) : null;
+    const names = [...new Set([player.realName, menRecord?.realName, player.name]
+      .map((value) => String(value || "").trim()).filter(Boolean))];
+    const cacheKey = player.division + ":" + normalizeName(names[0]);
+    const cached = universityApiPlayerIdsCache.get(cacheKey);
+    let id = cached && Date.now() - cached.cacheTime < CACHE_MS * 10 ? cached.id : "";
+    let apiName = id ? cached.apiName : "";
+    if (!id) {
+      const member = universityExactApiPlayer(members, player, names);
+      id = String(member?.player_id || "");
+      apiName = String(member?.name || "");
+      for (const name of !id ? names : []) {
+        try {
+          const found = await fetchEloApi("/players", { q: name });
+          const match = universityExactApiPlayer(Array.isArray(found) ? found : [], player, [name]);
+          id = String(match?.id || "");
+          apiName = String(match?.name || "");
+          if (id) break;
+        } catch (error) {
+          console.warn("ELOBoard player ID lookup unavailable:", error.message);
+          break;
+        }
+      }
+      if (id) universityApiPlayerIdsCache.set(cacheKey, { id, apiName, cacheTime: Date.now() });
+    }
+    return id ? { ...player, profileUrl: apiPlayerUrl(id), apiName } : player;
+  });
+}
+
+async function fetchUniversityRecentMatches(playerId) {
+  const matches = [];
+  const seen = new Set();
+  const cutoffKey = koreaDateKey(Date.now() - 90 * 24 * 60 * 60 * 1000);
+  const limit = 200;
+  for (let offset = 0; ; offset += limit) {
+    const page = await fetchEloApi("/matches", { player_id: playerId, limit, offset });
+    if (!Array.isArray(page)) throw new Error("ELOBoard 경기 목록 응답 형식이 올바르지 않습니다.");
+    let added = 0;
+    for (const match of page) {
+      const key = String(match.id || JSON.stringify(match));
+      if (seen.has(key)) continue;
+      seen.add(key);
+      added += 1;
+      if (String(match.played_on || "") >= cutoffKey) matches.push(match);
+    }
+    if (page.length < limit) return matches;
+    if (!added) throw new Error("ELOBoard 경기 페이지가 반복됩니다.");
+    // API 경기 목록은 최신순입니다. 90일보다 오래된 페이지 뒤는 읽지 않습니다.
+    if (page.every((match) => String(match.played_on || "") < cutoffKey)) return matches;
+  }
+}
+
+async function loadUniversityPlayerStats(playerId) {
+  const cached = universityPlayerStatsCache.get(playerId);
+  if (cached && Date.now() - cached.cacheTime < CACHE_MS) return cached.data;
+  if (universityPlayerStatsPromises.has(playerId)) return universityPlayerStatsPromises.get(playerId);
+  const task = fetchUniversityRecentMatches(playerId).then((matches) => {
+    const data = { matches: apiMatchRows(matches, playerId) };
+    universityPlayerStatsCache.set(playerId, { cacheTime: Date.now(), data });
+    if (universityPlayerStatsCache.size > 120) universityPlayerStatsCache.delete(universityPlayerStatsCache.keys().next().value);
+    return data;
+  });
+  universityPlayerStatsPromises.set(playerId, task);
+  try { return await task; }
+  finally { universityPlayerStatsPromises.delete(playerId); }
+}
+
+async function loadUniversityTargetRival(playerId, opponent) {
+  const key = playerId + ":" + (universityApiPlayerId(opponent) || normalizeName(opponent.name));
+  const cached = universityTargetRivalsCache.get(key);
+  if (cached && Date.now() - cached.cacheTime < CACHE_MS) return cached.rival;
+  if (universityTargetRivalsPromises.has(key)) return universityTargetRivalsPromises.get(key);
+  const queryName = opponent.apiName || opponent.realName ||
+    (opponent.division === "men" ? menBroadcastRecord(opponent.name)?.realName : "") || opponent.name;
+  const task = fetchEloApi("/players/" + encodeURIComponent(playerId) + "/stats/rivals", { q: queryName })
+    .then((items) => {
+      if (!Array.isArray(items)) throw new Error("ELOBoard 상대전적 응답 형식이 올바르지 않습니다.");
+      const opponentId = universityApiPlayerId(opponent);
+      const matches = items.filter((item) =>
+        (opponentId && String(item.player_id || "") === opponentId) ||
+        (!opponentId && normalizeName(item.name) === normalizeName(queryName)));
+      const rival = matches.length ? {
+        player_id: opponentId || matches[0].player_id,
+        name: opponent.name,
+        wins: matches.reduce((sum, item) => sum + Number(item.wins || 0), 0),
+        losses: matches.reduce((sum, item) => sum + Number(item.losses || 0), 0),
+        last_played_on: matches.reduce((latest, item) => String(item.last_played_on || "") > latest ? String(item.last_played_on) : latest, "")
+      } : null;
+      universityTargetRivalsCache.set(key, { cacheTime: Date.now(), rival });
+      if (universityTargetRivalsCache.size > 300) universityTargetRivalsCache.delete(universityTargetRivalsCache.keys().next().value);
+      return rival;
+    });
+  universityTargetRivalsPromises.set(key, task);
+  try { return await task; }
+  finally { universityTargetRivalsPromises.delete(key); }
+}
+
+function universityPairRecord(stats, playerA, playerB) {
+  const opponentId = universityApiPlayerId(playerB);
+  const opponentKey = normalizeName(playerB.name);
+  const rival = stats.rivals.find((item) =>
+    (opponentId && String(item.player_id || "") === opponentId) || normalizeName(item.name) === opponentKey);
+  const directRows = stats.matches.filter((row) =>
+    (opponentId && String(row.opponentId || "") === opponentId) || normalizeName(row.opponent) === opponentKey)
+    .sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
+  if (!rival && directRows.length) throw new Error("상대 전체 전적 확인 필요");
+  const latest = directRows[0]?.date || rival?.last_played_on || "";
+  return {
+    main: playerA.name,
+    opponent: playerB.name,
+    total: rival ? [Number(rival.wins || 0), Number(rival.losses || 0)] : matchupTally(directRows),
+    recent: matchupTally(directRows),
+    lastPlayed: latest ? String(latest).replace(/-/g, ".") : "경기 없음",
+    maps: directRows.slice(0, 6).map((row) => ({ map: row.map || "-", result: matchupResult(row), date: matchupDateText(row.date) }))
+  };
+}
+
+async function fetchUniversityPair(pair, summaryOnly = false) {
+  try {
+    const playerId = universityApiPlayerId(pair.playerA);
+    if (summaryOnly && !playerId) return {
+      tier: pair.tier, playerA: pair.playerA, playerB: pair.playerB,
+      total: [0, 0], recent: [0, 0], lastPlayed: "조회 중", maps: [], pending: true
+    };
+    let record;
+    if (playerId) {
+      try {
+        const [rival, recent] = await Promise.all([
+          loadUniversityTargetRival(playerId, pair.playerB),
+          summaryOnly ? Promise.resolve({ matches: [] }) : loadUniversityPlayerStats(playerId)
+        ]);
+        const stats = { rivals: rival ? [rival] : [], matches: recent.matches };
+        record = universityPairRecord(stats, pair.playerA, pair.playerB);
+      } catch {
+        const opponentId = universityApiPlayerId(pair.playerB);
+        if (opponentId) {
+          const official = await fetchPublicRivalById(playerId, opponentId);
+          if (!official) throw new Error("ELOBoard 상대 선수 확인에 실패했습니다.");
+          record = {
+            main: pair.playerA.name, opponent: pair.playerB.name,
+            sourceOpponentName: official.opponentName,
+            total: [official.overall.wins, official.overall.losses],
+            recent: official.recent90 ? [official.recent90.wins, official.recent90.losses] : [0, 0],
+            recentPartial: !official.recent90,
+            lastPlayed: official.recentMatches[0]?.date?.replace(/-/g, ".") || "경기 없음",
+            maps: official.recentMatches.slice(0, 6).map((row) => ({
+              map: row.map || "-", result: row.result, date: matchupDateText(row.date)
+            }))
+          };
+        } else if (summaryOnly) throw new Error("전체 전적 확인 중");
+        else record = await fetchMatchup(pair.playerA.name, pair.playerB.name);
+      }
+    } else {
+      record = await fetchMatchup(pair.playerA.name, pair.playerB.name);
+    }
+    return { tier: pair.tier, playerA: pair.playerA, playerB: pair.playerB, ...record };
+  } catch (error) {
+    if (summaryOnly) return {
+      tier: pair.tier, playerA: pair.playerA, playerB: pair.playerB,
+      total: [0, 0], recent: [0, 0], lastPlayed: "조회 중", maps: [], pending: true
+    };
+    // 새 ELOBoard로 아직 이전되지 않은 선수가 있어도 전체 대학대결을 실패시키지 않습니다.
+    return {
+      tier: pair.tier, playerA: pair.playerA, playerB: pair.playerB,
+      main: pair.playerA.name, opponent: pair.playerB.name,
+      total: [0, 0], recent: [0, 0], lastPlayed: "전적 미확인", maps: [], unavailable: true
+    };
+  }
 }
 
 async function mapConcurrent(items, limit, mapper) {
@@ -2874,6 +4431,27 @@ const server = http.createServer(async (req, res) => {
       return send(res, 500, JSON.stringify({ error: error.message || "공용 중만컵 정보를 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
   }
+  if (url.pathname === "/api/tournament-bracket-state" && req.method === "GET") {
+    try {
+      return send(res, 200, JSON.stringify(await loadTournamentBracketState()), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
+    } catch (error) {
+      return send(res, 500, JSON.stringify({ error: error.message || "대진표를 불러오지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
+  if (url.pathname === "/api/tournament-bracket-state" && req.method === "PUT") {
+    try {
+      const body = await readJsonBody(req);
+      if (!body.state || typeof body.state !== "object" || Array.isArray(body.state) ||
+          !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) {
+        return send(res, 400, JSON.stringify({ error: "저장할 대진표 정보가 올바르지 않습니다." }), "application/json; charset=utf-8");
+      }
+      const saved = await saveTournamentBracketState(body.state, body.expectedVersion);
+      if (!saved) return send(res, 409, JSON.stringify({ error: "다른 화면에서 대진표를 먼저 수정했습니다." }), "application/json; charset=utf-8");
+      return send(res, 200, JSON.stringify(saved), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
+    } catch (error) {
+      return send(res, 500, JSON.stringify({ error: error.message || "대진표를 저장하지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
   if (url.pathname === "/api/jungman-cup-state" && req.method === "PUT") {
     try {
       const body = await readJsonBody(req);
@@ -2914,7 +4492,7 @@ const server = http.createServer(async (req, res) => {
           CASE WHEN source_sheet_id IS DISTINCT FROM 'eloboard-auto' THEN source_row END DESC NULLS LAST,
           id DESC
       `);
-      return send(res, 200, JSON.stringify({
+      return sendRecordJson(res, JSON.stringify({
         entries: result.rows.map((entry) => ({
           ...entry,
           tier: diaryTierLabel(entry.tier),
@@ -2922,7 +4500,7 @@ const server = http.createServer(async (req, res) => {
         })),
         total: result.rowCount,
         updatedAt: new Date().toISOString()
-      }), "application/json; charset=utf-8");
+      }));
     } catch (error) {
       console.error("Spawn diary load failed:", error.code || "UNKNOWN", error.message);
       return send(res, 503, JSON.stringify({
@@ -3014,9 +4592,9 @@ const server = http.createServer(async (req, res) => {
       if (!opponent) {
         return send(res, 400, JSON.stringify({ error: "상대 이름을 입력해 주세요." }), "application/json; charset=utf-8");
       }
-      if (!["스폰", "CK", "대학대전", "개인리그", "팀리그", "미니대전", "대회", "기타"].includes(gameFormat)) {
+      if (!["스폰", "CK", "대학대전"].includes(gameFormat)) {
         return send(res, 400, JSON.stringify({
-          error: "경기 종류를 확인해 주세요."
+          error: "경기방식은 스폰, CK, 대학대전 중에서 선택해 주세요."
         }), "application/json; charset=utf-8");
       }
       if (!["", "승", "패", "미정"].includes(resultValue)) {
@@ -3129,9 +4707,9 @@ const server = http.createServer(async (req, res) => {
       if (!opponent) {
         return send(res, 400, JSON.stringify({ error: "상대 이름을 입력해 주세요." }), "application/json; charset=utf-8");
       }
-      if (!["스폰", "CK", "대학대전", "개인리그", "팀리그", "미니대전", "대회", "기타"].includes(gameFormat)) {
+      if (!["스폰", "CK", "대학대전"].includes(gameFormat)) {
         return send(res, 400, JSON.stringify({
-          error: "경기 종류를 확인해 주세요."
+          error: "경기방식은 스폰, CK, 대학대전 중에서 선택해 주세요."
         }), "application/json; charset=utf-8");
       }
       if (!["", "승", "패", "미정"].includes(resultValue)) {
@@ -3226,6 +4804,41 @@ const server = http.createServer(async (req, res) => {
       storage: tierAdmin.storageStatus
     }), "application/json; charset=utf-8");
   }
+  if (url.pathname === "/api/admin/tier-universities" && req.method === "GET") {
+    if (!tierAdmin.session(req)) {
+      return send(res, 401, JSON.stringify({ error: "관리자 로그인이 필요합니다." }), "application/json; charset=utf-8");
+    }
+    try {
+      const name = String(url.searchParams.get("name") || "").trim();
+      const members = tierAdmin.universityMembers(applyMenTierDisplayNames(await loadTierRoster(false)), name);
+      return send(res, 200, JSON.stringify({
+        name, count: members.length, players: members.map((player) => player.name)
+      }), "application/json; charset=utf-8");
+    } catch (error) {
+      return send(res, error.statusCode || 502, JSON.stringify({ error: error.message || "대학 소속을 확인하지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
+  if (url.pathname === "/api/admin/tier-universities" && (req.method === "PUT" || req.method === "DELETE")) {
+    if (!requestIsSameOrigin(req) || !tierAdmin.authorize(req)) {
+      return send(res, 403, JSON.stringify({ error: "관리자 인증이 필요합니다." }), "application/json; charset=utf-8");
+    }
+    try {
+      const body = await readJsonBody(req);
+      if (!Array.isArray(body.expectedPlayers)) {
+        return send(res, 400, JSON.stringify({ error: "변경 대상 선수를 다시 확인해 주세요." }), "application/json; charset=utf-8");
+      }
+      const sourcePlayers = await loadTierRoster(false);
+      const changed = await tierAdmin.changeUniversityName(
+        applyMenTierDisplayNames(sourcePlayers), body.oldName, req.method === "DELETE" ? null : body.newName,
+        body.expectedCount, body.expectedPlayers
+      );
+      return send(res, 200, JSON.stringify({ ok: true, ...changed, storage: tierAdmin.storageStatus }), "application/json; charset=utf-8");
+    } catch (error) {
+      return send(res, error.statusCode || 400, JSON.stringify({
+        error: error.message || "대학 이름을 변경하지 못했습니다."
+      }), "application/json; charset=utf-8");
+    }
+  }
   if (url.pathname === "/api/admin/tier-players" && req.method === "POST") {
     if (!requestIsSameOrigin(req) || !tierAdmin.authorize(req)) {
       return send(res, 403, JSON.stringify({ error: "관리자 인증이 필요합니다." }), "application/json; charset=utf-8");
@@ -3234,8 +4847,8 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const playerName = String(body.playerName || "").replace(/\s+/g, " ").trim().slice(0, 40);
       const sourcePlayers = await loadTierRoster(false);
-      const exists = tierAdmin.applyOverrides(sourcePlayers).some((player) =>
-        normalizeName(player.name) === normalizeName(playerName));
+      const exists = applyTierOverrides(sourcePlayers).some((player) =>
+        matchesTierPlayerName(player, playerName));
       if (!playerName) {
         return send(res, 400, JSON.stringify({ error: "새 선수 이름을 입력해 주세요." }), "application/json; charset=utf-8");
       }
@@ -3252,8 +4865,8 @@ const server = http.createServer(async (req, res) => {
         race: body.race,
         broadcastId: channelFromUrl?.broadcastId || body.broadcastId
       });
-      const player = tierAdmin.applyOverrides(sourcePlayers).find((item) =>
-        normalizeName(item.name) === normalizeName(playerName));
+      const player = applyTierOverrides(sourcePlayers).find((item) =>
+        matchesTierPlayerName(item, playerName));
       return send(res, 201, JSON.stringify({
         ok: true,
         override,
@@ -3275,8 +4888,9 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const playerName = String(body.playerName || "").replace(/\s+/g, " ").trim().slice(0, 40);
       const sourcePlayers = await loadTierRoster(false);
-      const currentPlayer = tierAdmin.applyOverrides(sourcePlayers).find((player) =>
-        normalizeName(player.name) === normalizeName(playerName));
+      const currentPlayer = applyTierOverrides(sourcePlayers).find((player) =>
+        matchesTierPlayerName(player, playerName)) ||
+        adminPlayerSnapshot(body.playerSnapshot, playerName);
       if (!currentPlayer) {
         return send(res, 404, JSON.stringify({ error: "현재 티어 명단에서 선수를 찾지 못했습니다." }), "application/json; charset=utf-8");
       }
@@ -3313,12 +4927,16 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const playerName = String(body.playerName || "").trim();
       const sourcePlayers = await loadTierRoster(false);
-      const currentPlayer = tierAdmin.applyOverrides(sourcePlayers).find((player) =>
-        normalizeName(player.name) === normalizeName(playerName));
+      const currentPlayer = applyTierOverrides(sourcePlayers).find((player) =>
+        matchesTierPlayerName(player, playerName)) ||
+        adminPlayerSnapshot(body.playerSnapshot, playerName);
       if (!currentPlayer) {
         return send(res, 404, JSON.stringify({ error: "현재 티어 명단에서 선수를 찾지 못했습니다." }), "application/json; charset=utf-8");
       }
       if (req.method === "DELETE") {
+        if (!tierAdmin.getOverride(playerName)) {
+          return send(res, 409, JSON.stringify({ error: "원본 명단에서 빠진 선수입니다. 수정해 등록하거나 새로고침 후 확인해 주세요." }), "application/json; charset=utf-8");
+        }
         await tierAdmin.deleteOverride(playerName);
         return send(res, 200, JSON.stringify({
           ok: true,
@@ -3333,12 +4951,15 @@ const server = http.createServer(async (req, res) => {
           ? Boolean(currentPlayer.promotionLight)
           : body.promotionLight === true,
         isCustom: Boolean(currentPlayer.customPlayer),
-        race: currentPlayer.race,
+        race: body.race == null ? currentPlayer.race : body.race,
         broadcastId: currentPlayer.broadcastId
       });
+      const player = applyTierOverrides(sourcePlayers).find((item) =>
+        matchesTierPlayerName(item, playerName));
       return send(res, 200, JSON.stringify({
         ok: true,
         override,
+        player,
         storage: tierAdmin.storageStatus
       }), "application/json; charset=utf-8");
     } catch (error) {
@@ -3355,11 +4976,11 @@ const server = http.createServer(async (req, res) => {
       if (!force && url.searchParams.get("wait") === "1" && tierRosterPromise) {
         players = await tierRosterPromise;
       }
-      const visiblePlayers = addTierCctvSources(tierAdmin.applyOverrides(players));
+      const visiblePlayers = addTierCctvSources(applyTierOverrides(players));
       return send(res, 200, JSON.stringify({
         players: visiblePlayers,
         liveStatuses: sharedLiveStatuses(visiblePlayers.map((player) => player.name)),
-        source: UNIVERSITY_LIST_URL,
+        source: tierRosterCache?.source || UNIVERSITY_LIST_URL,
         updatedAt: new Date(tierRosterCache?.cacheTime || Date.now()).toISOString(),
         refreshing: Boolean(tierRosterPromise)
       }), "application/json; charset=utf-8");
@@ -3409,9 +5030,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/api/universities" && req.method === "GET") {
     try {
-      const force = url.searchParams.get("refresh") === "1";
-      const universities = await loadUniversities(force);
-      return send(res, 200, JSON.stringify({ universities, source: UNIVERSITY_LIST_URL, updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
+      const players = await loadTierBasedUniversityPlayers();
+      const universities = tierBasedUniversities(players);
+      return send(res, 200, JSON.stringify({ universities, source: "현재 티어표", updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, 502, JSON.stringify({ error: error.message || "대학 목록을 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
@@ -3419,12 +5040,35 @@ const server = http.createServer(async (req, res) => {
   if (url.pathname === "/api/universities/roster" && req.method === "GET") {
     try {
       const name = String(url.searchParams.get("name") || "").trim();
-      const universities = await loadUniversities();
+      const tierPlayers = await loadTierBasedUniversityPlayers();
+      const universities = tierBasedUniversities(tierPlayers);
       if (!universities.some((item) => item.name === name)) return send(res, 400, JSON.stringify({ error: "지원하는 대학을 선택해 주세요." }), "application/json; charset=utf-8");
-      const players = await loadUniversityRoster(name, url.searchParams.get("refresh") === "1");
-      return send(res, 200, JSON.stringify({ university: name, players, source: UNIVERSITY_LIST_URL, updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
+      const players = tierBasedUniversityRoster(tierPlayers, name);
+      return send(res, 200, JSON.stringify({ university: name, players, source: "현재 티어표", updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, 502, JSON.stringify({ error: error.message || "대학 선수 명단을 불러오지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
+  if (url.pathname === "/api/universities/tier-matchup" && req.method === "GET") {
+    try {
+      const universityA = String(url.searchParams.get("universityA") || "").trim();
+      const universityB = String(url.searchParams.get("universityB") || "").trim();
+      if (!universityA || !universityB || universityA === universityB) {
+        return send(res, 400, JSON.stringify({ error: "서로 다른 두 대학을 선택해 주세요." }), "application/json; charset=utf-8");
+      }
+      const tierPlayers = await loadTierBasedUniversityPlayers();
+      const universities = new Set(tierBasedUniversities(tierPlayers).map((item) => item.name));
+      if (!universities.has(universityA) || !universities.has(universityB)) {
+        return send(res, 400, JSON.stringify({ error: "현재 티어표에 없는 대학입니다." }), "application/json; charset=utf-8");
+      }
+      const rosterA = tierBasedUniversityRoster(tierPlayers, universityA);
+      const rosterB = tierBasedUniversityRoster(tierPlayers, universityB);
+      const matchups = universityTierMatchups(rosterA, rosterB);
+      return send(res, 200, JSON.stringify({
+        universityA, universityB, tiers: matchups.map((matchup) => matchup.tier), matchups, source: "현재 티어표"
+      }), "application/json; charset=utf-8");
+    } catch (error) {
+      return send(res, 502, JSON.stringify({ error: error.message || "티어 대진을 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
   }
   if (url.pathname === "/api/universities/matchup" && req.method === "POST") {
@@ -3432,39 +5076,57 @@ const server = http.createServer(async (req, res) => {
       const body = await readJsonBody(req);
       const universityA = String(body.universityA || "").trim();
       const universityB = String(body.universityB || "").trim();
+      const summaryOnly = body.summaryOnly === true;
       if (!universityA || !universityB || universityA === universityB) return send(res, 400, JSON.stringify({ error: "서로 다른 두 대학을 선택해 주세요." }), "application/json; charset=utf-8");
-      const universities = await loadUniversities();
+      const tierPlayers = await loadTierBasedUniversityPlayers();
+      const universities = tierBasedUniversities(tierPlayers);
       const allowed = new Set(universities.map((item) => item.name));
       if (!allowed.has(universityA) || !allowed.has(universityB)) return send(res, 400, JSON.stringify({ error: "지원하는 대학을 선택해 주세요." }), "application/json; charset=utf-8");
-      const [rosterA, rosterB] = await Promise.all([loadUniversityRoster(universityA), loadUniversityRoster(universityB)]);
-      const pairs = buildUniversityPairs(rosterA, rosterB);
-      if (pairs.length > 200) return send(res, 400, JSON.stringify({ error: "동일 티어 대결 조합이 200개를 초과합니다." }), "application/json; charset=utf-8");
-      const rows = await mapConcurrent(pairs, 4, fetchUniversityPair);
-      const tierOrder = [...new Set(pairs.map((pair) => pair.tier))];
-      const tiers = tierOrder.map((tier) => {
-        const tierRows = rows.filter((row) => row.tier === tier);
-        return { tier, pairCount: tierRows.length, total: tallyRows(tierRows, "total"), recent: tallyRows(tierRows, "recent") };
-      });
-      return send(res, 200, JSON.stringify({
-        universityA,
-        universityB,
-        rosters: { a: rosterA, b: rosterB },
-        pairCount: rows.length,
-        total: tallyRows(rows, "total"),
-        recent: tallyRows(rows, "recent"),
-        tiers,
-        rows,
-        source: UNIVERSITY_LIST_URL,
-        updatedAt: new Date().toISOString()
-      }), "application/json; charset=utf-8");
+      const listedA = tierBasedUniversityRoster(tierPlayers, universityA);
+      const listedB = tierBasedUniversityRoster(tierPlayers, universityB);
+      const rosterVersion = JSON.stringify([listedA, listedB].map((roster) => roster.map((player) =>
+        [player.name, player.tier, player.race, player.profileUrl, player.realName])));
+      const keyRoot = universityA + "\u0000" + universityB + "\u0000" + rosterVersion;
+      const fullKey = keyRoot + "\u0000full";
+      const fullCached = universityMatchupResults.get(fullKey);
+      const cacheKey = summaryOnly && fullCached && Date.now() - fullCached.savedAt < 30 * 1000
+        ? fullKey : keyRoot + (summaryOnly ? "\u0000summary" : "\u0000full");
+      const result = await reuseShortResult(universityMatchupResults, universityMatchupRequests, cacheKey, 30 * 1000, async () => {
+        const [rosterA, rosterB] = await Promise.all([
+          resolveUniversityApiPlayers(listedA, universityA),
+          resolveUniversityApiPlayers(listedB, universityB)
+        ]);
+        const pairs = buildUniversityPairs(rosterA, rosterB);
+        if (pairs.length > 200) {
+          const error = new Error("동일 티어 대결 조합이 200개를 초과합니다.");
+          error.status = 400;
+          throw error;
+        }
+        const partial = cacheKey.endsWith("summary");
+        const rows = await mapConcurrent(pairs, 4, (pair) => fetchUniversityPair(pair, partial));
+        const tierOrder = [...new Set(pairs.map((pair) => pair.tier))];
+        const tiers = tierOrder.map((tier) => {
+          const tierRows = rows.filter((row) => row.tier === tier);
+          return { tier, pairCount: tierRows.length, total: tallyRows(tierRows, "total"), recent: tallyRows(tierRows, "recent") };
+        });
+        return {
+          universityA, universityB, rosters: { a: rosterA, b: rosterB },
+          pairCount: rows.length, partial,
+          pendingPairs: rows.filter((row) => row.pending || row.unavailable).length,
+          recentPartialPairs: rows.filter((row) => row.recentPartial).length,
+          total: tallyRows(rows, "total"), recent: tallyRows(rows, "recent"),
+          tiers, rows, source: "현재 티어표", updatedAt: new Date().toISOString()
+        };
+      }, 12);
+      return sendRecordJson(res, JSON.stringify(result));
     } catch (error) {
-      return send(res, 502, JSON.stringify({ error: error.message || "대학대결 전적을 불러오지 못했습니다." }), "application/json; charset=utf-8");
+      return send(res, error.status || 502, JSON.stringify({ error: error.message || "대학대결 전적을 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
   }
   if (url.pathname === "/api/men/options" && req.method === "GET") {
     try {
       const options = await loadMenOptions();
-      return send(res, 200, JSON.stringify({ ...options, source: MEN_LIST_URL, updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
+      return send(res, 200, JSON.stringify({ ...options, source: ELOBOARD_API_URL, updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, 502, JSON.stringify({ error: error.message || "남성 선수 목록을 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
@@ -3475,14 +5137,14 @@ const server = http.createServer(async (req, res) => {
       const filters = { startDate: String(body.startDate || "").trim(), endDate: String(body.endDate || "").trim(), player1: String(body.player1 || "").trim(), player2: String(body.player2 || "").trim(), map: String(body.map || "").trim(), memo: String(body.memo || "").trim(), inputBy: String(body.inputBy || "").trim(), proLeague: body.proLeague === true };
       if (!filters.player1 && !filters.player2 && !filters.map && !filters.memo && !filters.inputBy && !filters.startDate && !filters.endDate && !filters.proLeague) return send(res, 400, JSON.stringify({ error: "선수 또는 검색 조건을 하나 이상 선택해 주세요." }), "application/json; charset=utf-8");
       const result = await fetchMenRecords(filters);
-      return send(res, 200, JSON.stringify({ ...result, filters, source: MEN_LIST_URL, updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
+      return send(res, 200, JSON.stringify({ ...result, filters, source: ELOBOARD_API_URL, updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, 502, JSON.stringify({ error: error.message || "남성전적을 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
   }
   if (url.pathname === "/api/matchup/players" && req.method === "GET") {
     try {
-      const players = await loadMatchupPlayers();
+      const players = await loadMatchupPlayers(url.searchParams.get("q") || "");
       return send(res, 200, JSON.stringify({ players, updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, 502, JSON.stringify({ error: error.message || "선수 목록을 불러오지 못했습니다." }), "application/json; charset=utf-8");
@@ -3533,8 +5195,12 @@ const server = http.createServer(async (req, res) => {
         }
         pairs = mains.flatMap((main) => opponents.filter((opponent) => opponent !== main).map((opponent) => ({ main, opponent })));
       }
-      const rows = await Promise.all(pairs.map(({ main, opponent }) => fetchMatchup(main, opponent)));
-      return send(res, 200, JSON.stringify({ rows, source: "eloboard.com", updatedAt: new Date().toISOString() }), "application/json; charset=utf-8");
+      const key = JSON.stringify(pairs);
+      const result = await reuseShortResult(matchupResults, matchupRequests, key, 30 * 1000, async () => ({
+        rows: await Promise.all(pairs.map(({ main, opponent }) => fetchMatchup(main, opponent))),
+        source: "eloboard.com", updatedAt: new Date().toISOString()
+      }));
+      return sendRecordJson(res, JSON.stringify(result));
     } catch (error) {
       return send(res, 502, JSON.stringify({ error: error.message || "eloboard 전적을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요." }), "application/json; charset=utf-8");
     }
@@ -3599,7 +5265,7 @@ const server = http.createServer(async (req, res) => {
       const teamMatch = clean(body.teamMatch, 120);
       const format = clean(body.matchFormat, 30);
       const allowedFormats = new Set(["단판", "3판 2선승", "5판 3선승", "7판 4선승", "9판 5선승"]);
-      const allowedEvents = new Set(["스폰", "개인리그", "팀리그", "대학대전", "CK", "미니대전", "대회", "기타"]);
+      const allowedEvents = new Set(["스폰", "개인리그", "팀리그", "대학대전", "CK", "미니대전", "대회", "기타", "프로리그"]);
       const parsedDate = new Date(date + "T00:00:00Z");
       if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || Number.isNaN(parsedDate.getTime()) || parsedDate.toISOString().slice(0, 10) !== date) {
         return send(res, 400, JSON.stringify({ error: "경기 날짜를 확인해 주세요." }), "application/json; charset=utf-8");
@@ -3622,15 +5288,14 @@ const server = http.createServer(async (req, res) => {
         const setNumber = String(Number(input?.setNumber) || index + 1);
         if (!result || !map) throw Object.assign(new Error((index + 1) + "세트의 승자와 맵을 입력해 주세요."), { statusCode: 400 });
         return {
-          date, opponent, opponentRace, map, elo: 0, eloText: "수기", result, format,
-          eventType, eventId: "", teamMatch, eventDetail, setNumber,
-          memo: clean(input?.memo, 200), source: "manual",
-          url: ""
+          date, opponent, opponentRace, map, elo: result === "승" ? 1 : -1, eloText: "수기",
+          result, format, eventType, eventId: "", teamMatch, eventDetail, setNumber,
+          memo: clean(input?.memo, 200), source: "manual", url: ""
         };
       });
       await ensureSpawnDiaryStorage();
       await ensureIakkangRecordStore();
-      const current = iakkangRecordMemory || readBundledIakkangArchive();
+      const current = await loadIakkangRecordState() || readBundledIakkangArchive();
       const client = await tierAdmin.pool.connect();
       let added = [];
       let nextState;
@@ -3638,12 +5303,9 @@ const server = http.createServer(async (req, res) => {
         await client.query("BEGIN");
         await client.query("SELECT pg_advisory_xact_lock($1)", [7310930]);
         const stored = await client.query("SELECT payload FROM imported_player_records WHERE player_key=$1 FOR UPDATE", ["iakkang"]);
-        const base = stored.rows[0]?.payload && Array.isArray(stored.rows[0].payload.matches)
-          ? stored.rows[0].payload
-          : current;
+        const base = stored.rows[0]?.payload && Array.isArray(stored.rows[0].payload.matches) ? stored.rows[0].payload : current;
         if (!base?.matches?.length) throw new Error("로컬 이아깽 전적 보관본을 불러오지 못했습니다.");
-        const matches = [...base.matches];
-        const known = new Set(matches.map(iakkangManualDuplicateKey));
+        const known = new Set(base.matches.map(iakkangManualDuplicateKey));
         added = inputs.filter((row) => {
           const key = iakkangManualDuplicateKey(row);
           if (known.has(key)) return false;
@@ -3652,9 +5314,8 @@ const server = http.createServer(async (req, res) => {
         });
         if (!added.length) {
           await client.query("ROLLBACK");
-          return send(res, 409, JSON.stringify({ error: "같은 경기 기록이 이미 저장되어 있습니다.", added: 0, total: matches.length }), "application/json; charset=utf-8");
+          return send(res, 409, JSON.stringify({ error: "같은 경기 기록이 이미 저장되어 있습니다.", added: 0, total: base.matches.length }), "application/json; charset=utf-8");
         }
-
         const sourceRows = await client.query(
           "SELECT COALESCE(MAX(source_row), 0) + 1 AS next_row FROM spawn_diary_entries WHERE source_sheet_id = $1",
           ["record-search-manual"]
@@ -3676,7 +5337,7 @@ const server = http.createServer(async (req, res) => {
             "record-search-manual", nextSourceRow++, row.url
           ]);
         }
-        nextState = await saveIakkangRecordState({ ...base, matches: [...matches, ...added] }, client);
+        nextState = await saveIakkangRecordState({ ...base, matches: [...base.matches, ...added] }, client);
         await client.query("COMMIT");
       } catch (error) {
         await client.query("ROLLBACK").catch(() => {});
@@ -3685,7 +5346,6 @@ const server = http.createServer(async (req, res) => {
       } finally {
         client.release();
       }
-      profileCache.delete(IAKKANG_WR_ID);
       return send(res, 200, JSON.stringify({ ok: true, added: added.length, records: added, total: nextState.matches.length, diaryAdded: added.length, message: added.length + "경기를 전적검색과 스폰일지에 함께 저장했습니다." }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, error.statusCode || 500, JSON.stringify({ error: error.message || "전적을 저장하지 못했습니다." }), "application/json; charset=utf-8");
@@ -3696,14 +5356,13 @@ const server = http.createServer(async (req, res) => {
     try {
       tierAdmin.assertWritableStorage();
       const body = await readJsonBody(req);
-      const clean = (value, limit) => String(value ?? "").replace(/\r\n/g, "\n").trim().slice(0, limit);
-      const recordUrl = clean(body.url, 1000);
+      const recordUrl = String(body.url || "").trim().slice(0, 1000);
       if (!recordUrl.startsWith("manual:iakkang:")) {
         return send(res, 400, JSON.stringify({ error: "삭제할 수 있는 수기 전적이 아닙니다." }), "application/json; charset=utf-8");
       }
       await ensureSpawnDiaryStorage();
       await ensureIakkangRecordStore();
-      const current = iakkangRecordMemory || readBundledIakkangArchive();
+      const current = await loadIakkangRecordState() || readBundledIakkangArchive();
       const client = await tierAdmin.pool.connect();
       let nextState;
       let diaryDeleted = 0;
@@ -3712,15 +5371,11 @@ const server = http.createServer(async (req, res) => {
         await client.query("BEGIN");
         await client.query("SELECT pg_advisory_xact_lock($1)", [7310930]);
         const stored = await client.query("SELECT payload FROM imported_player_records WHERE player_key=$1 FOR UPDATE", ["iakkang"]);
-        const base = stored.rows[0]?.payload && Array.isArray(stored.rows[0].payload.matches)
-          ? stored.rows[0].payload
-          : current;
+        const base = stored.rows[0]?.payload && Array.isArray(stored.rows[0].payload.matches) ? stored.rows[0].payload : current;
         if (!base?.matches?.length) throw new Error("이아깽 전적 저장본을 불러오지 못했습니다.");
-        const matches = Array.isArray(base.matches) ? base.matches : [];
-        const exists = matches.some((row) => row.source === "manual" && row.url === recordUrl);
-        if (!exists) throw Object.assign(new Error("해당 수기 전적을 찾지 못했습니다. 새로고침 후 다시 확인해 주세요."), { statusCode: 404 });
-        deletedRecord = matches.find((row) => row.source === "manual" && row.url === recordUrl) || null;
-        const nextMatches = matches.filter((row) => !(row.source === "manual" && row.url === recordUrl));
+        deletedRecord = base.matches.find((row) => row.source === "manual" && row.url === recordUrl) || null;
+        if (!deletedRecord) throw Object.assign(new Error("해당 수기 전적을 찾지 못했습니다. 새로고침 후 다시 확인해 주세요."), { statusCode: 404 });
+        const nextMatches = base.matches.filter((row) => !(row.source === "manual" && row.url === recordUrl));
         const diaryResult = await client.query(
           "DELETE FROM spawn_diary_entries WHERE source_sheet_id=$1 AND source_url=$2",
           ["record-search-manual", recordUrl]
@@ -3735,11 +5390,80 @@ const server = http.createServer(async (req, res) => {
       } finally {
         client.release();
       }
-      profileCache.delete(IAKKANG_WR_ID);
       return send(res, 200, JSON.stringify({ ok: true, deleted: 1, record: deletedRecord, diaryDeleted, total: nextState.matches.length, message: "수기 전적 1건을 전적검색과 스폰일지에서 삭제했습니다." }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, error.statusCode || 500, JSON.stringify({ error: error.message || "수기 전적을 삭제하지 못했습니다." }), "application/json; charset=utf-8");
     }
+  }
+  if (url.pathname === "/api/iakkang-records/import-ssustar" && req.method === "POST") {
+    if (!requestIsSameOrigin(req)) return send(res, 403, JSON.stringify({ error: "같은 사이트 화면에서만 전적을 저장할 수 있습니다." }), "application/json; charset=utf-8");
+    try {
+      tierAdmin.assertWritableStorage();
+      const current = await loadIakkangRecordState();
+      const existingSourceGames = current?.matches?.filter((item) => item.source === "ssustar").length || 0;
+      if (existingSourceGames) return send(res, 200, JSON.stringify({ ok: true, skipped: true, imported: 0, total: existingSourceGames, message: "수술대 최초 저장본이 이미 있습니다." }), "application/json; charset=utf-8");
+      const response = await fetchWithRetry(SSUSTAR_Iakkang_GAMES_URL, { headers: { "User-Agent": "Mozilla/5.0 eloboard-women-search", "Accept-Language": "ko-KR,ko;q=0.9" } }, 1);
+      if (!response.ok) throw new Error("수술대 전적 요청 오류: " + response.status);
+      const sourceRows = parseSsuIakkangRows(await response.text());
+      if (sourceRows.length < 100) throw new Error("수술대 전적을 충분히 읽지 못했습니다. 저장하지 않았습니다.");
+      const saved = await saveIakkangRecordState({ matches: mergeProfileRows(sourceRows, current?.matches || []), ssuImportedAt: new Date().toISOString(), sheetImportedAt: current?.sheetImportedAt || "" });
+      return send(res, 200, JSON.stringify({ ok: true, imported: sourceRows.length, total: saved.matches.length, message: "수술대 이아깽 전체 전적을 최초 저장했습니다." }), "application/json; charset=utf-8");
+    } catch (error) {
+      return send(res, error.statusCode || 502, JSON.stringify({ error: error.message || "수술대 전적을 저장하지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
+  if (url.pathname === "/api/iakkang-records/import-sheet" && req.method === "POST") {
+    if (!requestIsSameOrigin(req)) return send(res, 403, JSON.stringify({ error: "같은 사이트 화면에서만 전적을 가져올 수 있습니다." }), "application/json; charset=utf-8");
+    try {
+      tierAdmin.assertWritableStorage();
+      // 최초 저장본을 불러오지 못한 상태여도 새 시트 전적은 바로 추가할 수 있어야 합니다.
+      // 서버 재시작·저장소 복구 뒤에도 버튼이 막히지 않도록 빈 상태로 시작합니다.
+      const current = await loadIakkangRecordState() || { matches: [], ssuImportedAt: "", sheetImportedAt: "" };
+      const response = await fetchWithRetry(IAKKANG_SHEET_CSV_URL, { headers: { "Accept": "text/csv" } }, 1);
+      if (!response.ok) throw new Error("구글시트 전적 요청 오류: " + response.status);
+      const candidates = parseIakkangSheetRows(await response.text());
+      if (!candidates.length) {
+        throw new Error("구글시트에서 이아깽 전적 행을 찾지 못했습니다. 시트 공개 상태와 날짜·승자·패자 열 제목을 확인해 주세요.");
+      }
+      const known = new Set(current.matches.map(iakkangMatchKey));
+      const added = candidates.filter((row) => {
+        const key = iakkangMatchKey(row);
+        if (known.has(key)) return false;
+        known.add(key);
+        return true;
+      });
+      // 같은 날짜의 전적은 방금 시트에서 가져온 행이 가장 최신이므로 앞에 둡니다.
+      const saved = await saveIakkangRecordState({ ...current, matches: [...added, ...current.matches], sheetImportedAt: new Date().toISOString() });
+      return send(res, 200, JSON.stringify({ ok: true, imported: added.length, checked: candidates.length, total: saved.matches.length, message: added.length ? added.length + "건의 새 전적을 추가했습니다." : "새로 추가할 이아깽 전적이 없습니다." }), "application/json; charset=utf-8");
+    } catch (error) {
+      return send(res, error.statusCode || 502, JSON.stringify({ error: error.message || "구글시트 전적을 가져오지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
+  if (url.pathname === "/api/player-rival" && req.method === "GET") {
+    try {
+      const playerId = String(url.searchParams.get("player_id") || "").trim();
+      const opponentQuery = String(url.searchParams.get("opponent") || "").trim();
+      if (!/^\d+$/.test(playerId) || !opponentQuery || opponentQuery.length > 40) {
+        return send(res, 400, JSON.stringify({ error: "선수와 상대 이름을 확인해 주세요." }), "application/json; charset=utf-8");
+      }
+      const key = playerId + "\u0000" + normalizeName(opponentQuery);
+      const result = await reuseShortResult(playerRivalResults, playerRivalRequests, key, 15 * 1000,
+        () => loadPlayerRivalRecord(playerId, opponentQuery), 100);
+      return send(res, 200, JSON.stringify(result), "application/json; charset=utf-8");
+    } catch (error) {
+      return send(res, 502, JSON.stringify({ error: error.message || "상대전적을 불러오지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
+  if (url.pathname === "/api/profile-shared") {
+    const playerId = String(url.searchParams.get("wr_id") || "");
+    if (!/^\d{1,8}$/.test(playerId)) {
+      return send(res, 400, JSON.stringify({ error: "올바른 선수 번호가 필요합니다." }), "application/json; charset=utf-8");
+    }
+    probePublicProfileIfDue(playerId);
+    const entry = sharedProfileEntry(playerId);
+    const since = Number(url.searchParams.get("since") || 0);
+    if (!entry || entry.cacheTime <= since) return send(res, 204, "");
+    return sendRecordJson(res, JSON.stringify({ profileRevision: entry.cacheTime, profile: entry.profile }));
   }
   if (url.pathname === "/api/data") {
     try {
@@ -3750,47 +5474,75 @@ const server = http.createServer(async (req, res) => {
       }
       const requestedWrId = url.searchParams.get("wr_id");
       if (url.searchParams.get("profileOnly") === "1" && requestedWrId) {
-        const isStoredIakkang = String(requestedWrId) === IAKKANG_WR_ID;
-        const profile = isStoredIakkang
-          ? await loadStoredIakkangProfile()
-          : url.searchParams.get("division") === "men"
-          ? await loadMenProfile(requestedWrId, force, query)
-          : await loadProfile(requestedWrId, force);
-        const autoDiarySync = isStoredIakkang
-          ? null
-          : await syncSpawnDiaryNow(query, profile);
-        if (isStoredIakkang && profile) {
-          void syncSpawnDiaryNow(query, profile);
+        if (url.searchParams.get("preview") === "1" &&
+            requestedWrId === IAKKANG_API_ID &&
+            autoDiaryPlayerKey(query) === autoDiaryPlayerKey(AUTO_PLAYER_NAME)) {
+          // 첫 화면에서는 서버에 이미 있는 전적만 즉시 반환합니다. 외부 수집과 자동등록은 뒤이은 정상 조회가 맡습니다.
+          let previewProfile = profileCache.get("api:" + requestedWrId)?.profile || null;
+          if (!previewProfile) {
+            try { previewProfile = await loadIakkangFallbackProfile(); } catch (error) {
+              console.warn("Initial player preview unavailable:", error.message);
+            }
+          }
+          if (!previewProfile) return send(res, 204, "");
+          return sendRecordJson(res, JSON.stringify({
+            source: BOARD_URL,
+            fetchedAt: new Date().toISOString(),
+            pagesLoaded: 0,
+            requestedPages: 0,
+            siteMaxPages: 0,
+            matches: [],
+            ...summarize([], query),
+            players: [{ name: previewProfile.name, wrId: previewProfile.wrId, url: previewProfile.url, source: "saved-profile" }],
+            profile: previewProfile,
+            profileRevision: 0,
+            profileOnly: true,
+            preview: true,
+            resultState: "found"
+          }));
         }
+        // /players/{id}는 옛 게시판의 wr_id와 다른 번호입니다.
+        // API가 막혔을 때 옛 주소의 정상 HTTP 응답(빈 EloBoard 페이지)을 선수로 오인하지 않습니다.
+        let profile;
+        try {
+          profile = await loadApiProfile(requestedWrId, force, query);
+        } catch (apiError) {
+          const saved = String(requestedWrId) === IAKKANG_API_ID
+            ? await loadIakkangFallbackProfile()
+            : await cachedProfileForName(query);
+          const matchingSaved = String(saved?.wrId || "") === String(requestedWrId) ? saved : null;
+          try {
+            profile = await loadPublicEloProfile(requestedWrId, matchingSaved, query, force);
+          } catch (publicError) {
+            if (!matchingSaved) throw apiError;
+            profile = { ...matchingSaved, stale: true, cached: true };
+          }
+        }
+        // 정상 ELOBoard 전적만 기존 중복 확인 절차로 스폰일지에 반영합니다.
+        const autoDiarySync = profile.cached ? null : await syncSpawnDiaryNow(query, profile);
         const players = profile ? [{ name: profile.name, wrId: profile.wrId, url: profile.url, source: "profile" }] : [];
         const data = { source: BOARD_URL, fetchedAt: new Date().toISOString(), pagesLoaded: 0, requestedPages: 0, siteMaxPages: 0, matches: [], profileOnly: true };
         const result = summarize([], query);
-        return send(res, 200, JSON.stringify({
+        return sendRecordJson(res, JSON.stringify({
           ...data,
           ...result,
           players,
           profile,
+          profileRevision: profileRevisionFor(profile),
           autoDiarySync,
+          cached: Boolean(profile?.cached),
+          cacheNotice: profile?.cached
+            ? "ELOBoard 마지막 정상 전적을 표시합니다. 최신 전적 확인은 현재 제한되어 있습니다."
+            : "",
           resultState: profile ? "found" : "empty"
-        }, null, 2), "application/json; charset=utf-8");
-      }
-      // 이아깽 저장 전적은 새로고침·직접 검색에서도 ELOBoard에 다시 요청하지 않습니다.
-      if (normalizeName(query) === normalizeName("이아깽")) {
-        const profile = await loadStoredIakkangProfile();
-        if (profile) {
-          void syncSpawnDiaryNow(query, profile);
-          return send(res, 200, JSON.stringify({
-            source: "local Iakkang archive",
-            fetchedAt: new Date().toISOString(), pagesLoaded: 0, requestedPages: 0, siteMaxPages: 0, matches: [],
-            ...summarize([], query),
-            players: [{ name: profile.name, wrId: profile.wrId, url: profile.url, source: "saved-iakkang-records" }],
-            profile, autoDiarySync: null, resultState: "found"
-          }, null, 2), "application/json; charset=utf-8");
-        }
-        return send(res, 503, JSON.stringify({ error: "이아깽 로컬 전적 보관본을 서버 파일에 포함해 주세요." }), "application/json; charset=utf-8");
+        }));
       }
       // 남성전적은 별도 게시판을 사용하므로 여성 게시판을 읽지 못해도 검색을 계속합니다.
-      const dataPromise = loadData(url.searchParams.get("pages"), force).catch((error) => {
+      // 선수 이름 검색은 새 API의 선수·경기 정보를 사용하므로, 폐기된 게시판 전체를 함께 읽지 않습니다.
+      const dataPromise = (query
+        ? Promise.resolve({ source: ELOBOARD_API_URL, fetchedAt: new Date().toISOString(), pagesLoaded: 0, requestedPages: 0, siteMaxPages: 0, matches: [] })
+        : loadData(url.searchParams.get("pages"), force)
+      ).catch((error) => {
         if (query) {
           console.warn("Women board unavailable; continuing with player search:", error.message);
           return { source: BOARD_URL, fetchedAt: new Date().toISOString(), pagesLoaded: 0, requestedPages: 0, siteMaxPages: 0, matches: [] };
@@ -3806,50 +5558,61 @@ const server = http.createServer(async (req, res) => {
       let profile = null;
       if (query) {
         players = findPlayers(query, data.matches, indexedPlayers);
+        if (!players.length && !force) {
+          players = await searchAllPlayerCandidates(query, true);
+        }
         const selected = requestedWrId ? players.find((player) => player.wrId === requestedWrId) || { wrId: requestedWrId } : players[0];
         if (selected?.wrId) {
-          profile = selected.division === "men" || /\/men\//i.test(String(selected.url || ""))
-            ? await loadMenProfile(selected.wrId, force, selected.name)
-            : await loadProfile(selected.wrId, force);
+          profile = selected.source === "eloboard-public"
+            ? await loadPublicEloProfile(selected.wrId, await cachedProfileForName(selected.name), selected.name, force)
+            : selected.source === "eloboard-api" || /\/players\//i.test(String(selected.url || ""))
+            ? await loadApiProfile(selected.wrId, force, selected.name || query)
+            : selected.division === "men" || /\/men\//i.test(String(selected.url || ""))
+              ? await loadMenProfile(selected.wrId, force, selected.name)
+              : await loadProfile(selected.wrId, force);
         }
         if (!profile) {
           const cachedProfile = await cachedProfileForName(query);
           if (cachedProfile) {
-            profile = cachedProfile;
+            profile = await loadPublicEloProfile(cachedProfile.wrId, cachedProfile, query, force)
+              .catch(() => cachedProfile);
             players = [{ name: profile.name, wrId: profile.wrId, url: profile.url, source: "saved-profile" }];
           }
         }
       }
       const autoDiarySync = await syncSpawnDiaryNow(query, profile);
-      return send(res, 200, JSON.stringify({
+      return sendRecordJson(res, JSON.stringify({
         ...data,
         ...result,
           players,
           profile,
+          profileRevision: profileRevisionFor(profile),
           autoDiarySync,
           cached: Boolean(profile?.cached),
           cacheNotice: profile?.cached
             ? "ELOBoard 연결이 제한되어 마지막 정상 전적을 표시합니다. 자동 재시도는 하지 않습니다."
             : "",
           resultState: query ? (profile ? "found" : "empty") : "found"
-      }, null, 2), "application/json; charset=utf-8");
+      }));
     } catch (error) {
       const query = String(url.searchParams.get("name") || "").trim();
       const cachedProfile = await cachedProfileForName(query);
       if (cachedProfile) {
-        return send(res, 200, JSON.stringify({
+        const profile = await loadPublicEloProfile(cachedProfile.wrId, cachedProfile, query, url.searchParams.get("refresh") === "1")
+          .catch(() => cachedProfile);
+        return sendRecordJson(res, JSON.stringify({
           source: BOARD_URL,
           fetchedAt: new Date().toISOString(),
           pagesLoaded: 0,
           requestedPages: 0,
           siteMaxPages: 0,
           matches: [],
-          players: [{ name: cachedProfile.name, wrId: cachedProfile.wrId, url: cachedProfile.url, source: "saved-profile" }],
-          profile: cachedProfile,
-          cached: true,
-          cacheNotice: "ELOBoard 연결이 제한되어 마지막 정상 전적을 표시합니다. 자동 재시도는 하지 않습니다.",
+          players: [{ name: profile.name, wrId: profile.wrId, url: profile.url, source: "saved-profile" }],
+          profile,
+          cached: Boolean(profile.cached),
+          cacheNotice: profile.cached ? "ELOBoard 연결이 제한되어 마지막 정상 전적을 표시합니다." : "",
           resultState: "found"
-        }, null, 2), "application/json; charset=utf-8");
+        }));
       }
       const message = /response error:\s*403/i.test(String(error?.message || ""))
         ? "ELOBoard가 현재 서버 전적 요청을 차단하고 있습니다. 저장된 정상 전적도 없어 표시할 수 없습니다."
