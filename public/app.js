@@ -1050,9 +1050,9 @@ $("recordSetList").addEventListener("change", (event) => {
   captureRecordSets();
   const card = event.target.closest(".record-set");
   const setIndex = Number(card?.dataset.setNumber) - 1;
-  if (setIndex === 0 && event.target.value.trim() && card.querySelector(".record-set-result").value && document.querySelectorAll(".record-set").length > 1) {
-    recordRevealedSets = Math.max(recordRevealedSets, 2);
-    recordActiveSet = 1;
+  if (event.target.value.trim() && card.querySelector(".record-set-result").value && setIndex + 1 < document.querySelectorAll(".record-set").length) {
+    recordRevealedSets = Math.max(recordRevealedSets, setIndex + 2);
+    recordActiveSet = setIndex + 1;
     renderRecordSets();
   }
 });
@@ -1083,7 +1083,7 @@ $("recordSetList").addEventListener("click", (event) => {
     });
     captureRecordSets();
     const selectedMap = card.querySelector(".record-set-map").value.trim();
-    if (setIndex + 1 < document.querySelectorAll(".record-set").length && (setIndex > 0 || selectedMap)) {
+    if (selectedMap && setIndex + 1 < document.querySelectorAll(".record-set").length) {
       recordRevealedSets = Math.max(recordRevealedSets, setIndex + 2);
       recordActiveSet = setIndex + 1;
       renderRecordSets();
@@ -1103,9 +1103,9 @@ $("recordSetList").addEventListener("click", (event) => {
     mapInput.hidden = !isCustom;
     if (isCustom) mapInput.focus();
     captureRecordSets();
-    if (setIndex === 0 && card.querySelector(".record-set-result").value && mapInput.value && document.querySelectorAll(".record-set").length > 1) {
-      recordRevealedSets = Math.max(recordRevealedSets, 2);
-      recordActiveSet = 1;
+    if (card.querySelector(".record-set-result").value && mapInput.value && setIndex + 1 < document.querySelectorAll(".record-set").length) {
+      recordRevealedSets = Math.max(recordRevealedSets, setIndex + 2);
+      recordActiveSet = setIndex + 1;
       renderRecordSets();
       return;
     }

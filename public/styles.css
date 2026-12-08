@@ -386,3 +386,33 @@
  .period-stat b{font-size:23px}
  .period-row>strong{font-size:17px}
 }
+
+/* 3/2 전적등록: 첨부 화면처럼 넓고 거의 전체 높이를 사용하되 내부 스크롤 유지 */
+#recordEntryDialog{
+ width:min(1180px,calc(100vw - 24px));
+ max-width:calc(100vw - 24px);
+ max-height:calc(100dvh - 16px);
+ min-height:min(94dvh,1000px);
+ box-sizing:border-box;
+}
+#recordEntryDialog form{min-height:inherit;box-sizing:border-box}
+#recordEntryDialog .record-dialog-fields>label,
+#recordEntryDialog .record-opponent-field{
+ display:grid;
+ grid-template-rows:24px 62px;
+ align-content:start;
+ gap:10px;
+}
+#recordEntryDialog .record-opponent-field>label{min-height:24px;margin:0;line-height:24px}
+#recordEntryDialog .record-opponent-input-row{min-height:62px}
+#recordEntryDialog .record-dialog-fields input,
+#recordEntryDialog .record-dialog-fields select{height:62px;box-sizing:border-box}
+@media(max-width:680px){
+ #recordEntryDialog{width:calc(100vw - 12px);max-width:calc(100vw - 12px);max-height:calc(100dvh - 12px);min-height:0}
+ #recordEntryDialog .record-dialog-fields>label,
+ #recordEntryDialog .record-opponent-field{grid-template-rows:22px 56px;gap:8px}
+ #recordEntryDialog .record-opponent-field>label{min-height:22px;line-height:22px}
+ #recordEntryDialog .record-opponent-input-row,
+ #recordEntryDialog .record-dialog-fields input,
+ #recordEntryDialog .record-dialog-fields select{min-height:56px;height:56px}
+}
