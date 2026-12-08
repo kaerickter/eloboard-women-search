@@ -15,12 +15,10 @@ const state = {
 function saveSearchSession() {
   if (!state.data) return;
   try {
-    sessionStorage.setItem(SEARCH_SESSION_KEY, JSON.stringify({
-      name: $("nameInput").value,
-      data: state.data,
-      selectedYear: state.selectedYear,
-      selectedMonth: state.selectedMonth
-    }));
+    const name = $("nameInput").value;
+    const session = { name, selectedYear: state.selectedYear, selectedMonth: state.selectedMonth };
+    if (cleanName(name) !== cleanName(DEFAULT_NAME)) session.data = state.data;
+    sessionStorage.setItem(SEARCH_SESSION_KEY, JSON.stringify(session));
   } catch {
     // 저장 공간이 부족한 경우 검색 기능은 그대로 사용합니다.
   }
@@ -30,6 +28,7 @@ function restoreSearchSession() {
   try {
     const saved = JSON.parse(sessionStorage.getItem(SEARCH_SESSION_KEY) || "null");
     if (!saved || typeof saved !== "object") return false;
+    if (cleanName(saved.name) === cleanName(DEFAULT_NAME) || !saved.data) return false;
     validateSearchResponse(saved.data);
     $("nameInput").value = String(saved.name || DEFAULT_NAME);
     state.query = $("nameInput").value.trim();
@@ -612,7 +611,7 @@ function renderOpponentMatchup() {
     return !Number.isNaN(date.getTime()) && date >= cutoff && date <= today;
   });
   const all = resultSummary(matches), recentStats = resultSummary(recent);
-  const card = (label, stats) => '<div class="matchup-stat"><span>' + label + '</span><strong>' + stats.games + '전 ' + stats.wins + '승 ' + stats.losses + '패 ' + stats.rate + '%</strong></div>';
+  const card = (label, stats) => '<div class="matchup-stat matchup-stat-' + (label === "전체" ? "all" : "recent") + '"><h4>' + label + ' 전적</h4><div class="matchup-stat-metrics"><div><span>전적</span><b>' + stats.games + '전</b></div><div class="matchup-wins"><span>승</span><b>' + stats.wins + '승</b></div><div class="matchup-losses"><span>패</span><b>' + stats.losses + '패</b></div><div><span>승률</span><b>' + stats.rate + '%</b></div></div></div>';
   $("matchupSummary").innerHTML = '<div class="matchup-opponent-name">' + escapeHtml(opponent) + ' 상대전적</div><div class="matchup-stat-grid">' + card('전체', all) + card('최근 90일', recentStats) + '</div>';
   const rows = matches.map((row) => {
     const result = rowResult(row);
@@ -630,6 +629,7 @@ let recordTierRosterPromise = null;
 let recordTierRoster = null;
 let recordRaceLookupTimer = null;
 let recordOpponentRaceValue = "";
+let manualRecordMutationInFlight = false;
 const RECORD_MAP_OPTIONS = ["라데온", "녹아웃", "애티튜드", "폴리포이드", "오디세이", "옥타곤", "백룡", "아이올로스", "컬러리스 페이트", "네오 실피드", "마리골드", "폴스타"];
 function bindRecordEntryButton() {
   const button = $("recordEntryOpen");
@@ -638,6 +638,7 @@ function bindRecordEntryButton() {
 
 function openRecordEntryDialog() {
   const dialog = $("recordEntryDialog");
+  if (manualRecordMutationInFlight) return;
   if (!dialog.open) {
     $("recordEntryForm").reset();
     const today = currentKoreaPeriod();
@@ -780,21 +781,44 @@ function scheduleRecordRaceLookup() {
 
 async function saveManualRecords(event) {
   event.preventDefault();
+  if (manualRecordMutationInFlight) return;
   captureRecordSets();
   const opponent = $("recordOpponent").value.trim();
+  const date = $("recordDate").value;
   const setCount = Number($("recordFormat").value.match(/^\d+/)?.[0]) || 1;
   const sets = recordSetDrafts.slice(0, setCount).map((row, index) => ({ ...row, setNumber: index + 1 })).filter((row) => row.result || row.map || row.memo);
   if (!opponent) { $("recordEntryStatus").textContent = "상대 이름을 입력해 주세요."; return; }
   if (!sets.length || sets.some((row) => !row.result || !row.map)) { $("recordEntryStatus").textContent = "기록할 세트마다 승자와 맵을 입력해 주세요."; return; }
   const submit = $("recordEntrySave");
+  const pendingRows = sets.map((row, index) => ({
+    date,
+    opponent,
+    opponentRace: recordOpponentRaceValue,
+    map: row.map,
+    elo: 0,
+    eloText: "수기",
+    result: row.result,
+    format: $("recordFormat").value,
+    eventType: $("recordEventType").value,
+    eventDetail: $("recordEventDetail").value.trim(),
+    eventId: "",
+    teamMatch: $("recordTeamMatch").value.trim(),
+    setNumber: String(row.setNumber || index + 1),
+    memo: row.memo || "",
+    source: "manual",
+    url: "pending:manual:" + Date.now() + ":" + index
+  }));
   submit.disabled = true;
-  $("recordEntryStatus").textContent = "로컬 전적 DB에 저장하는 중…";
+  manualRecordMutationInFlight = true;
+  applyManualRecordDelta(pendingRows);
+  $("recordEntryDialog").close();
+  setSearchState("loading", "전적을 저장하고 있습니다. 화면에는 먼저 반영했습니다.");
   try {
     const saved = await requestJson("/api/iakkang-records/manual", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        date: $("recordDate").value,
+        date,
         opponent,
         opponentRace: recordOpponentRaceValue,
         eventType: $("recordEventType").value,
@@ -804,12 +828,19 @@ async function saveManualRecords(event) {
         sets
       })
     });
-    $("recordEntryDialog").close();
+    if (Array.isArray(saved.records)) {
+      applyManualRecordDelta(saved.records, pendingRows);
+    } else {
+      setSearchState("success", "전적은 저장됐습니다. 삭제·관리 기능까지 사용하려면 최신 서버 파일도 배포해 주세요.");
+      return;
+    }
     setSearchState("success", saved.message || "전적을 저장했습니다.");
-    applyManualRecordDelta(saved.records || []);
   } catch (error) {
+    applyManualRecordDelta([], pendingRows);
+    $("recordEntryDialog").showModal();
     $("recordEntryStatus").textContent = error.message || "전적 저장에 실패했습니다.";
   } finally {
+    manualRecordMutationInFlight = false;
     submit.disabled = false;
   }
 }
@@ -889,26 +920,44 @@ function applyManualRecordDelta(added = [], removed = []) {
 }
 
 async function deleteManualRecord(button) {
+  if (manualRecordMutationInFlight) return;
   const opponent = button.dataset.recordOpponent || "상대 선수";
   const date = button.dataset.recordDate || "날짜 미상";
   const map = button.dataset.recordMap || "맵 미정";
   if (!window.confirm(date + " · " + opponent + " · " + map + " 수기 전적을 삭제할까요?\nELOBoard에서 가져온 원본 전적은 삭제되지 않습니다.")) return;
+  const localRecord = (state.data?.profile?.matches || []).find((row) => row.url === button.dataset.recordUrl);
+  if (!localRecord) {
+    window.alert("삭제할 기록을 화면 데이터에서 찾지 못했습니다. 날짜나 상대 이름으로 다시 검색해 주세요.");
+    return;
+  }
   button.disabled = true;
   button.textContent = "삭제 중";
+  manualRecordMutationInFlight = true;
+  applyManualRecordDelta([], [localRecord]);
+  renderManualRecordManagement();
+  $("recordEntryStatus").textContent = "삭제 처리 중입니다. 화면에서 먼저 숨겼습니다.";
+  setSearchState("loading", "수기 전적 삭제를 처리하고 있습니다. 화면에는 먼저 반영했습니다.");
   try {
-    const localRecord = (state.data?.profile?.matches || []).find((row) => row.url === button.dataset.recordUrl);
     const deleted = await requestJson("/api/iakkang-records/manual", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: button.dataset.recordUrl })
     });
-    applyManualRecordDelta([], [deleted.record || localRecord].filter(Boolean));
+    if (!deleted.record) {
+      renderManualRecordManagement();
+      setSearchState("success", deleted.message || "수기 전적을 삭제했습니다.");
+      return;
+    }
     renderManualRecordManagement();
+    $("recordEntryStatus").textContent = "삭제가 완료됐습니다.";
     setSearchState("success", deleted.message || "수기 전적을 삭제했습니다.");
   } catch (error) {
-    button.disabled = false;
-    button.textContent = "삭제";
+    applyManualRecordDelta([localRecord]);
+    renderManualRecordManagement();
+    $("recordEntryStatus").textContent = error.message || "삭제에 실패해 기록을 복구했습니다.";
     window.alert(error.message || "수기 전적을 삭제하지 못했습니다.");
+  } finally {
+    manualRecordMutationInFlight = false;
   }
 }
 
@@ -1094,7 +1143,5 @@ $("monthSelect").addEventListener("change", (event) => {
   render(state.data);
   saveSearchSession();
 });
-if (!restoreSearchSession()) {
-  if (!$("nameInput").value.trim()) $("nameInput").value = DEFAULT_NAME;
-  search(false);
-}
+$("nameInput").value = DEFAULT_NAME;
+search(false);

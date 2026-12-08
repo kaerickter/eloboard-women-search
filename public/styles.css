@@ -274,10 +274,23 @@
 .matchup-stat{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
 .matchup-stat span{white-space:nowrap;font-size:15px;font-weight:950}
 .matchup-stat strong{min-width:0;color:var(--ink);font-size:clamp(15px,1.25vw,20px);font-weight:950;white-space:nowrap}
+#matchupSummary .matchup-stat{display:grid;grid-template-columns:1fr;gap:0;padding:0;overflow:hidden}
+#matchupSummary .matchup-stat h4{margin:0;padding:9px 12px;border-bottom:1px solid var(--line);font-size:15px;font-weight:950}
+#matchupSummary .matchup-stat-all h4{background:#eaf0ff;color:#284b91}
+#matchupSummary .matchup-stat-recent h4{background:#e8f6ee;color:#246344}
+#matchupSummary .matchup-stat-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+#matchupSummary .matchup-stat-metrics>div{display:grid;align-content:center;gap:5px;min-width:0;padding:10px 8px;border-right:1px solid #e0e5ed}
+#matchupSummary .matchup-stat-metrics>div:last-child{border-right:0}
+#matchupSummary .matchup-stat-metrics span{color:#515b6b;font-size:12px;font-weight:900}
+#matchupSummary .matchup-stat-metrics b{color:#202736;font-size:18px;font-weight:950;white-space:nowrap}
+#matchupSummary .matchup-stat-metrics .matchup-wins b{color:#c8374d}
+#matchupSummary .matchup-stat-metrics .matchup-losses b{color:#246ab0}
 @media(max-width:680px){
  #recordEntryDialog .manual-record-filters{grid-template-columns:1fr}
  .matchup-stat-grid{grid-template-columns:1fr}
- .matchup-stat strong{font-size:17px}
+ #matchupSummary .matchup-stat-metrics>div{padding:9px 5px}
+ #matchupSummary .matchup-stat-metrics span{font-size:11px}
+ #matchupSummary .matchup-stat-metrics b{font-size:15px}
 }
 #recordEntryDialog{min-height:min(80vh,900px)}
 #recordEntryDialog form{min-height:inherit}
