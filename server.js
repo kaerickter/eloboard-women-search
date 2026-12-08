@@ -3607,8 +3607,7 @@ const server = http.createServer(async (req, res) => {
       });
       await ensureSpawnDiaryStorage();
       await ensureIakkangRecordStore();
-      const current = await loadIakkangRecordState();
-      if (!current?.matches?.length) throw new Error("로컬 이아깽 전적 보관본을 불러오지 못했습니다.");
+      const current = iakkangRecordMemory || readBundledIakkangArchive();
       const client = await tierAdmin.pool.connect();
       let added = [];
       let nextState;
@@ -3619,6 +3618,7 @@ const server = http.createServer(async (req, res) => {
         const base = stored.rows[0]?.payload && Array.isArray(stored.rows[0].payload.matches)
           ? stored.rows[0].payload
           : current;
+        if (!base?.matches?.length) throw new Error("로컬 이아깽 전적 보관본을 불러오지 못했습니다.");
         const matches = [...base.matches];
         const known = new Set(matches.map(iakkangManualDuplicateKey));
         added = inputs.filter((row) => {
@@ -3680,8 +3680,7 @@ const server = http.createServer(async (req, res) => {
       }
       await ensureSpawnDiaryStorage();
       await ensureIakkangRecordStore();
-      const current = await loadIakkangRecordState();
-      if (!current?.matches?.length) throw new Error("이아깽 전적 저장본을 불러오지 못했습니다.");
+      const current = iakkangRecordMemory || readBundledIakkangArchive();
       const client = await tierAdmin.pool.connect();
       let nextState;
       let diaryDeleted = 0;
@@ -3693,6 +3692,7 @@ const server = http.createServer(async (req, res) => {
         const base = stored.rows[0]?.payload && Array.isArray(stored.rows[0].payload.matches)
           ? stored.rows[0].payload
           : current;
+        if (!base?.matches?.length) throw new Error("이아깽 전적 저장본을 불러오지 못했습니다.");
         const matches = Array.isArray(base.matches) ? base.matches : [];
         const exists = matches.some((row) => row.source === "manual" && row.url === recordUrl);
         if (!exists) throw Object.assign(new Error("해당 수기 전적을 찾지 못했습니다. 새로고침 후 다시 확인해 주세요."), { statusCode: 404 });
@@ -3727,12 +3727,18 @@ const server = http.createServer(async (req, res) => {
       }
       const requestedWrId = url.searchParams.get("wr_id");
       if (url.searchParams.get("profileOnly") === "1" && requestedWrId) {
-        const profile = String(requestedWrId) === IAKKANG_WR_ID
+        const isStoredIakkang = String(requestedWrId) === IAKKANG_WR_ID;
+        const profile = isStoredIakkang
           ? await loadStoredIakkangProfile()
           : url.searchParams.get("division") === "men"
           ? await loadMenProfile(requestedWrId, force, query)
           : await loadProfile(requestedWrId, force);
-        const autoDiarySync = await syncSpawnDiaryNow(query, profile);
+        const autoDiarySync = isStoredIakkang
+          ? null
+          : await syncSpawnDiaryNow(query, profile);
+        if (isStoredIakkang && profile) {
+          void syncSpawnDiaryNow(query, profile);
+        }
         const players = profile ? [{ name: profile.name, wrId: profile.wrId, url: profile.url, source: "profile" }] : [];
         const data = { source: BOARD_URL, fetchedAt: new Date().toISOString(), pagesLoaded: 0, requestedPages: 0, siteMaxPages: 0, matches: [], profileOnly: true };
         const result = summarize([], query);
@@ -3749,13 +3755,13 @@ const server = http.createServer(async (req, res) => {
       if (normalizeName(query) === normalizeName("이아깽")) {
         const profile = await loadStoredIakkangProfile();
         if (profile) {
-          const autoDiarySync = await syncSpawnDiaryNow(query, profile);
+          void syncSpawnDiaryNow(query, profile);
           return send(res, 200, JSON.stringify({
             source: "local Iakkang archive",
             fetchedAt: new Date().toISOString(), pagesLoaded: 0, requestedPages: 0, siteMaxPages: 0, matches: [],
             ...summarize([], query),
             players: [{ name: profile.name, wrId: profile.wrId, url: profile.url, source: "saved-iakkang-records" }],
-            profile, autoDiarySync, resultState: "found"
+            profile, autoDiarySync: null, resultState: "found"
           }, null, 2), "application/json; charset=utf-8");
         }
         return send(res, 503, JSON.stringify({ error: "이아깽 로컬 전적 보관본을 서버 파일에 포함해 주세요." }), "application/json; charset=utf-8");
