@@ -616,11 +616,10 @@ function renderOpponentMatchup() {
   $("matchupRows").innerHTML = rows || '<p class="matchup-hint">표시할 전적이 없습니다.</p>';
 }
 
-let recordEntryBound = false;
 let recordSetDrafts = [];
 function bindRecordEntryButton() {
   const button = $("recordEntryOpen");
-  if (button) button.addEventListener("click", openRecordEntryDialog, { once: true });
+  if (button) button.addEventListener("click", openRecordEntryDialog);
 }
 
 function openRecordEntryDialog() {

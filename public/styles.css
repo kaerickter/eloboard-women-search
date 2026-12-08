@@ -23,3 +23,45 @@
 .record-entry-dialog{width:min(920px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:auto;padding:0;border:1px solid #dbe2ee;border-radius:15px;background:#f7f8fc;color:var(--ink);box-shadow:0 24px 80px #17203355}.record-entry-dialog::backdrop{background:#11182780;backdrop-filter:blur(3px)}.record-entry-dialog form{padding:20px}.record-dialog-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:16px}.record-dialog-head h2{margin:0;font-size:23px}.record-dialog-close{width:38px;height:38px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--ink);font-size:24px;cursor:pointer}.record-dialog-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:11px}.record-dialog-fields label,.record-set-fields label{display:grid;gap:6px;color:var(--muted);font-size:12px;font-weight:800}.record-dialog-fields input,.record-dialog-fields select,.record-set-fields input,.record-set-fields select{width:100%;min-width:0;min-height:40px;border:1px solid var(--line);border-radius:7px;background:#fff;padding:8px 10px;color:var(--ink);font:inherit}.record-dialog-fields input[readonly]{background:#f0efff;color:#5144c5;font-weight:900}.record-set-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin-top:14px}.record-set{min-width:0;padding:11px;border:1px solid var(--line);border-radius:10px;background:#fff}.record-set h3{margin:0 0 8px;font-size:14px}.record-set-fields{display:grid;grid-template-columns:.8fr 1fr 1.2fr;gap:7px}.record-entry-status{min-height:20px;margin:12px 0 0;color:var(--red);font-size:13px}.record-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:10px}.record-dialog-actions button{min-height:40px;padding:8px 15px}.record-field-wide{grid-column:span 2}
 @media(max-width:980px){.matchup-panel{position:static}.profile-analysis-layout{grid-template-columns:1fr}}
 @media(max-width:680px){.record-entry-dialog form{padding:14px}.record-dialog-fields,.record-set-list{grid-template-columns:1fr}.record-set-fields{grid-template-columns:1fr 1fr}.record-set-fields label:last-child{grid-column:1/-1}.record-dialog-head h2{font-size:20px}.matchup-stat-grid{grid-template-columns:1fr 1fr}.matchup-match{grid-template-columns:75px 32px minmax(0,1fr)}.matchup-match small{grid-column:1/-1}.profile-match{grid-template-columns:1fr}.record-field-wide{grid-column:auto}}
+
+/* 전적 등록과 상대전적 가독성 보정 */
+.record-entry-open{display:inline-flex;min-width:200px;min-height:80px;align-items:center;justify-content:center;padding:16px 30px;font-size:20px;line-height:1.25}
+.record-entry-dialog{width:min(1380px,calc(100vw - 32px));font-size:16px}
+.record-entry-dialog form{padding:30px}
+.record-dialog-head{position:relative;min-height:52px;align-items:center;padding-right:64px}
+.record-dialog-head h2{font-size:32px;line-height:1.2}
+.record-dialog-close{position:absolute;top:0;right:0;display:grid;width:52px;height:52px;place-items:center;padding:0;font-size:32px;line-height:1}
+.record-dialog-fields{gap:16px}
+.record-dialog-fields label,.record-set-fields label{gap:8px;font-size:15px}
+.record-dialog-fields input,.record-dialog-fields select,.record-set-fields input,.record-set-fields select{min-height:50px;padding:10px 12px;font-size:16px}
+.record-set-list{gap:14px;margin-top:18px}
+.record-set{padding:16px}
+.record-set h3{font-size:18px}
+.record-set-fields{gap:10px}
+.record-entry-status{font-size:15px}
+.record-dialog-actions{gap:12px;margin-top:16px}
+.record-dialog-actions button{min-height:52px;padding:12px 20px;font-size:16px}
+.matchup-panel h2{font-size:26px}
+.matchup-label{font-size:15px}
+.matchup-search-row input,.matchup-search-row button{min-height:48px;font-size:16px}
+.matchup-hint{font-size:16px}
+.matchup-opponent-name{font-size:19px}
+.matchup-stat{gap:6px;padding:14px}
+.matchup-stat span{font-size:15px}
+.matchup-stat strong{font-size:24px}
+.matchup-stat small{font-size:15px}
+.matchup-match{grid-template-columns:98px 42px minmax(68px,.55fr) minmax(0,1fr);gap:8px;padding:11px;font-size:15px}
+.matchup-match small{font-size:14px}
+.profile-period-section .profile-match{grid-template-columns:108px minmax(88px,.72fr) 64px minmax(68px,.55fr) minmax(118px,1.15fr) minmax(118px,.85fr)}
+.profile-period-section .profile-match > :first-child{white-space:nowrap}
+@media(max-width:680px){
+  .record-entry-dialog{width:calc(100vw - 16px);max-height:calc(100vh - 16px)}
+  .record-entry-dialog form{padding:20px}
+  .record-dialog-head{min-height:48px;padding-right:56px}
+  .record-dialog-head h2{font-size:26px}
+  .record-dialog-close{width:44px;height:44px;font-size:28px}
+  .record-entry-open{min-width:0;min-height:64px;padding:12px 18px;font-size:17px}
+  .matchup-match{grid-template-columns:86px 38px minmax(0,1fr);font-size:14px}
+  .profile-period-section .profile-match{grid-template-columns:1fr}
+  .profile-period-section .profile-match > :first-child{white-space:nowrap}
+}
