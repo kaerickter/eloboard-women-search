@@ -211,3 +211,6 @@
 #recordEntryDialog .record-set-summary{color:#4e596b!important}
 @media(max-width:900px){#recordEntryDialog .record-dialog-fields{grid-template-columns:minmax(105px,.72fr) minmax(145px,.95fr) minmax(220px,1.45fr);gap:12px}#recordEntryDialog .record-opponent-field{grid-column:auto}}
 @media(max-width:680px){#recordEntryDialog .record-dialog-fields{grid-template-columns:1fr}#recordEntryDialog .record-opponent-field{grid-column:auto}}
+.profile-period-section .profile-match.has-manual-management{grid-template-columns:108px minmax(88px,.72fr) 64px minmax(68px,.55fr) minmax(118px,1.15fr) minmax(118px,.85fr) 68px}
+.manual-record-delete{min-height:30px;padding:4px 8px;border:1px solid #c95b64;border-radius:6px;background:#fff!important;color:#9d3340!important;font-size:12px;font-weight:900}
+.manual-record-delete:hover{background:#fff0f1!important}

@@ -524,7 +524,13 @@ function renderProfile(data) {
     const resultClass = outcome === TXT.win ? "result-win" : "result-loss";
     const event = [match.eventType, match.eventDetail, match.teamMatch].filter(Boolean).join(" · ");
     const format = [match.format, match.setNumber ? match.setNumber + "세트" : ""].filter(Boolean).join(" · ");
-    return '<div class="profile-match ' + resultClass + '"><span data-label="날짜">' + escapeHtml(match.date) + '</span><strong data-label="상대">' + escapeHtml(match.opponent) + '</strong><span data-label="결과" class="match-result-text">' + escapeHtml(outcome || "미정") + '</span><span data-label="맵">' + escapeHtml(match.map || "미정") + '</span><span data-label="경기종류" class="profile-match-memo">' + escapeHtml(event || "미분류") + '</span><span data-label="경기방식·세트">' + escapeHtml(format || "미정") + '</span></div>';
+    const manualRecord = isIakkang && match.source === "manual" && String(match.url || "").startsWith("manual:iakkang:");
+    const managementCell = isIakkang
+      ? '<span data-label="관리">' + (manualRecord
+        ? '<button type="button" class="manual-record-delete" data-record-url="' + escapeHtml(match.url) + '" data-record-date="' + escapeHtml(match.date) + '" data-record-opponent="' + escapeHtml(match.opponent) + '" data-record-map="' + escapeHtml(match.map || "") + '">삭제</button>'
+        : '') + '</span>'
+      : '';
+    return '<div class="profile-match ' + resultClass + (isIakkang ? ' has-manual-management' : '') + '"><span data-label="날짜">' + escapeHtml(match.date) + '</span><strong data-label="상대">' + escapeHtml(match.opponent) + '</strong><span data-label="결과" class="match-result-text">' + escapeHtml(outcome || "미정") + '</span><span data-label="맵">' + escapeHtml(match.map || "미정") + '</span><span data-label="경기종류" class="profile-match-memo">' + escapeHtml(event || "미분류") + '</span><span data-label="경기방식·세트">' + escapeHtml(format || "미정") + '</span>' + managementCell + '</div>';
   };
   const matchWindow = currentMatchWindow();
   const dayRows = selectedCurrentMonth()
@@ -540,7 +546,7 @@ function renderProfile(data) {
     ? dayGroup + otherRows.map(renderMatchRow).join("")
     : '<div class="empty">' + TXT.noData + '</div>';
 
-  const matchHeader = '<div class="profile-match profile-match-head"><span>날짜</span><span>상대</span><span>결과</span><span>맵</span><span>경기종류·대진</span><span>경기방식·세트</span></div>';
+  const matchHeader = '<div class="profile-match profile-match-head' + (isIakkang ? ' has-manual-management' : '') + '"><span>날짜</span><span>상대</span><span>결과</span><span>맵</span><span>경기종류·대진</span><span>경기방식·세트</span>' + (isIakkang ? '<span>관리</span>' : '') + '</div>';
 
   const iakkangControls = isIakkang ? '<div class="archive-status">로컬 저장 전적 ' + Number(profile.total?.games || profile.matches?.length || 0) + '경기 · 새 기록은 전적 등록에서 추가</div>' : '';
   $("profile").innerHTML = '<div class="profile-title"><div class="profile-identity">' + avatarMarkup(profile.name, profile.image) + '<div><strong>' + escapeHtml(profile.name) + '</strong><span>wr_id=' + profile.wrId + '</span></div></div></div>' +
@@ -805,6 +811,27 @@ async function saveManualRecords(event) {
   }
 }
 
+async function deleteManualRecord(button) {
+  const opponent = button.dataset.recordOpponent || "상대 선수";
+  const date = button.dataset.recordDate || "날짜 미상";
+  const map = button.dataset.recordMap || "맵 미정";
+  if (!window.confirm(date + " · " + opponent + " · " + map + " 수기 전적을 삭제할까요?\nELOBoard에서 가져온 원본 전적은 삭제되지 않습니다.")) return;
+  button.disabled = true;
+  button.textContent = "삭제 중";
+  try {
+    await requestJson("/api/iakkang-records/manual", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: button.dataset.recordUrl })
+    });
+    await search(false);
+  } catch (error) {
+    button.disabled = false;
+    button.textContent = "삭제";
+    window.alert(error.message || "수기 전적을 삭제하지 못했습니다.");
+  }
+}
+
 function render(data) {
   renderPeriod(data);
   renderRaceRates(data);
@@ -960,6 +987,13 @@ $("recordSetList").addEventListener("click", (event) => {
   renderRecordSets();
 });
 $("recordEntryForm").addEventListener("submit", saveManualRecords);
+$("profile").addEventListener("click", (event) => {
+  const button = event.target.closest(".manual-record-delete");
+  if (!button) return;
+  event.preventDefault();
+  event.stopPropagation();
+  deleteManualRecord(button);
+});
 $("recordEntryClose").addEventListener("click", () => $("recordEntryDialog").close());
 $("recordEntryCancel").addEventListener("click", () => $("recordEntryDialog").close());
 $("recordEntryDialog").addEventListener("click", (event) => {
