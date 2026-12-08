@@ -105,8 +105,8 @@
 .record-entry-status{font-size:19px}
 .record-dialog-actions button{min-height:62px;padding:14px 24px;font-size:21px}
 @media(max-width:900px){
-  .record-dialog-fields{grid-template-columns:repeat(2,minmax(0,1fr))}
-  .record-opponent-field{grid-column:1/-1}
+  .record-dialog-fields{grid-template-columns:minmax(105px,.72fr) minmax(145px,.95fr) minmax(220px,1.45fr);gap:12px}
+  .record-opponent-field{grid-column:auto}
   .record-map-options{grid-template-columns:repeat(4,minmax(0,1fr))}
 }
 @media(max-width:680px){
@@ -199,3 +199,15 @@
   .record-set-content .record-map-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
   .record-set-content .record-map-option{min-height:42px;padding:6px 4px;font-size:13px}
 }
+
+/* 팝업 내부에서만 사이트 공통 보라색 버튼 스타일을 확실히 덮어쓴다 */
+#recordEntryDialog .record-set-header,
+#recordEntryDialog .record-set-header:disabled{background:#fff!important;color:#17201a!important;border-color:#d5dbe5!important;box-shadow:none!important}
+#recordEntryDialog .record-set-content .record-winner-option:not(.is-selected),
+#recordEntryDialog .record-set-content .record-map-option:not(.is-selected){background:#fff!important;color:#17201a!important;border:1px solid #cbd3e2!important;box-shadow:none!important}
+#recordEntryDialog .record-set-content .record-winner-option.is-selected,
+#recordEntryDialog .record-set-content .record-map-option.is-selected{background:#6454dc!important;color:#fff!important;border:2px solid #3c2fae!important;box-shadow:inset 0 0 0 1px #ffffff44,0 0 0 2px #6454dc33!important}
+#recordEntryDialog .record-set.is-active{border:1px solid #d5dbe5!important;box-shadow:none!important}
+#recordEntryDialog .record-set-summary{color:#4e596b!important}
+@media(max-width:900px){#recordEntryDialog .record-dialog-fields{grid-template-columns:minmax(105px,.72fr) minmax(145px,.95fr) minmax(220px,1.45fr);gap:12px}#recordEntryDialog .record-opponent-field{grid-column:auto}}
+@media(max-width:680px){#recordEntryDialog .record-dialog-fields{grid-template-columns:1fr}#recordEntryDialog .record-opponent-field{grid-column:auto}}
