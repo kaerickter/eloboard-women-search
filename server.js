@@ -3663,7 +3663,7 @@ const server = http.createServer(async (req, res) => {
         client.release();
       }
       profileCache.delete(IAKKANG_WR_ID);
-      return send(res, 200, JSON.stringify({ ok: true, added: added.length, total: nextState.matches.length, diaryAdded: added.length, message: added.length + "경기를 전적검색과 스폰일지에 함께 저장했습니다." }), "application/json; charset=utf-8");
+      return send(res, 200, JSON.stringify({ ok: true, added: added.length, records: added, total: nextState.matches.length, diaryAdded: added.length, message: added.length + "경기를 전적검색과 스폰일지에 함께 저장했습니다." }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, error.statusCode || 500, JSON.stringify({ error: error.message || "전적을 저장하지 못했습니다." }), "application/json; charset=utf-8");
     }
@@ -3685,6 +3685,7 @@ const server = http.createServer(async (req, res) => {
       const client = await tierAdmin.pool.connect();
       let nextState;
       let diaryDeleted = 0;
+      let deletedRecord = null;
       try {
         await client.query("BEGIN");
         await client.query("SELECT pg_advisory_xact_lock($1)", [7310930]);
@@ -3695,6 +3696,7 @@ const server = http.createServer(async (req, res) => {
         const matches = Array.isArray(base.matches) ? base.matches : [];
         const exists = matches.some((row) => row.source === "manual" && row.url === recordUrl);
         if (!exists) throw Object.assign(new Error("해당 수기 전적을 찾지 못했습니다. 새로고침 후 다시 확인해 주세요."), { statusCode: 404 });
+        deletedRecord = matches.find((row) => row.source === "manual" && row.url === recordUrl) || null;
         const nextMatches = matches.filter((row) => !(row.source === "manual" && row.url === recordUrl));
         const diaryResult = await client.query(
           "DELETE FROM spawn_diary_entries WHERE source_sheet_id=$1 AND source_url=$2",
@@ -3711,7 +3713,7 @@ const server = http.createServer(async (req, res) => {
         client.release();
       }
       profileCache.delete(IAKKANG_WR_ID);
-      return send(res, 200, JSON.stringify({ ok: true, deleted: 1, diaryDeleted, total: nextState.matches.length, message: "수기 전적 1건을 전적검색과 스폰일지에서 삭제했습니다." }), "application/json; charset=utf-8");
+      return send(res, 200, JSON.stringify({ ok: true, deleted: 1, record: deletedRecord, diaryDeleted, total: nextState.matches.length, message: "수기 전적 1건을 전적검색과 스폰일지에서 삭제했습니다." }), "application/json; charset=utf-8");
     } catch (error) {
       return send(res, error.statusCode || 500, JSON.stringify({ error: error.message || "수기 전적을 삭제하지 못했습니다." }), "application/json; charset=utf-8");
     }
