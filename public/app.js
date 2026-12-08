@@ -722,31 +722,37 @@ function updateRecordRaceBadge() {
 
 async function lookupRecordOpponentRace() {
   const opponent = $("recordOpponent").value.trim();
-  const status = $("recordRaceStatus");
   if (!opponent) {
     recordOpponentRaceValue = "";
     updateRecordRaceBadge();
-    status.textContent = "상대 이름을 입력하면 티어표에서 종족을 찾습니다.";
+    $("recordOpponentOptions").replaceChildren();
     return;
   }
-  status.textContent = "티어표에서 종족 확인 중…";
   try {
     const roster = await loadRecordTierRoster();
     if ($("recordOpponent").value.trim() !== opponent) return;
     const key = compactRecordName(opponent);
+    const suggestions = roster
+      .map((entry) => String(entry.name || "").trim())
+      .filter((name, index, names) => name && names.indexOf(name) === index)
+      .map((name) => ({ name, key: compactRecordName(name) }))
+      .filter((entry) => entry.key.startsWith(key) || entry.key.includes(key))
+      .sort((a, b) => Number(!a.key.startsWith(key)) - Number(!b.key.startsWith(key)) || a.name.localeCompare(b.name, "ko"))
+      .slice(0, 20);
+    $("recordOpponentOptions").innerHTML = suggestions.map((entry) => '<option value="' + escapeHtml(entry.name) + '"></option>').join("");
     const player = roster.find((entry) => compactRecordName(entry.name) === key);
     const race = recordRaceCode(player?.race);
     if (race) {
       recordOpponentRaceValue = race;
       updateRecordRaceBadge();
-      status.textContent = "티어표 기준 종족을 이름 옆에 표시했습니다.";
     } else {
       recordOpponentRaceValue = "";
       updateRecordRaceBadge();
-      status.textContent = "티어표에서 종족을 찾지 못했습니다.";
     }
   } catch {
-    status.textContent = "종족 자동 확인을 하지 못했습니다.";
+    $("recordOpponentOptions").replaceChildren();
+    recordOpponentRaceValue = "";
+    updateRecordRaceBadge();
   }
 }
 
@@ -755,7 +761,7 @@ function scheduleRecordRaceLookup() {
   recordOpponentRaceValue = "";
   updateRecordRaceBadge();
   if (!$("recordOpponent").value.trim()) {
-    $("recordRaceStatus").textContent = "상대 이름을 입력하면 티어표에서 종족을 찾습니다.";
+    $("recordOpponentOptions").replaceChildren();
     return;
   }
   recordRaceLookupTimer = setTimeout(lookupRecordOpponentRace, 350);
