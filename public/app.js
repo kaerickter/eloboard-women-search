@@ -612,7 +612,7 @@ function renderOpponentMatchup() {
     return !Number.isNaN(date.getTime()) && date >= cutoff && date <= today;
   });
   const all = resultSummary(matches), recentStats = resultSummary(recent);
-  const card = (label, stats) => '<div class="matchup-stat"><span>' + label + '</span><strong>' + stats.games + '전</strong><small>' + stats.wins + '승 ' + stats.losses + '패 · ' + stats.rate + '%</small></div>';
+  const card = (label, stats) => '<div class="matchup-stat"><span>' + label + '</span><strong>' + stats.games + '전 ' + stats.wins + '승 ' + stats.losses + '패 ' + stats.rate + '%</strong></div>';
   $("matchupSummary").innerHTML = '<div class="matchup-opponent-name">' + escapeHtml(opponent) + ' 상대전적</div><div class="matchup-stat-grid">' + card('전체', all) + card('최근 90일', recentStats) + '</div>';
   const rows = matches.map((row) => {
     const result = rowResult(row);
@@ -651,6 +651,8 @@ function openRecordEntryDialog() {
     recordSetDrafts = [];
     recordActiveSet = 0;
     recordRevealedSets = 1;
+    $("manualRecordOpponentFilter").value = "";
+    $("manualRecordDateFilter").value = "";
     $("recordSetList").innerHTML = "";
     renderRecordSets();
     renderManualRecordManagement();
@@ -804,7 +806,7 @@ async function saveManualRecords(event) {
     });
     $("recordEntryDialog").close();
     setSearchState("success", saved.message || "전적을 저장했습니다.");
-    await search(false);
+    applyManualRecordDelta(saved.records || []);
   } catch (error) {
     $("recordEntryStatus").textContent = error.message || "전적 저장에 실패했습니다.";
   } finally {
@@ -815,12 +817,75 @@ async function saveManualRecords(event) {
 function renderManualRecordManagement() {
   const list = $("manualRecordList");
   if (!list) return;
-  const rows = (state.data?.profile?.matches || []).filter((match) =>
+  const allManualRows = (state.data?.profile?.matches || []).filter((match) =>
     match.source === "manual" && String(match.url || "").startsWith("manual:iakkang:")
   );
+  const nameQuery = cleanName($("manualRecordOpponentFilter")?.value || "");
+  const dateQuery = String($("manualRecordDateFilter")?.value || "").trim();
+  if (!nameQuery && !dateQuery) {
+    list.innerHTML = '<p class="manual-record-empty">수기 전적 ' + allManualRows.length + '건이 저장되어 있습니다. 삭제할 기록의 상대 이름 또는 날짜를 입력해 주세요.</p>';
+    return;
+  }
+  const rows = allManualRows.filter((match) =>
+    (!nameQuery || cleanName(match.opponent).includes(nameQuery))
+      && (!dateQuery || String(match.date || "") === dateQuery)
+  ).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   list.innerHTML = rows.length
-    ? rows.map((match) => '<div class="manual-record-item"><span><strong>' + escapeHtml(match.date || "날짜 미상") + '</strong><b>' + escapeHtml(match.opponent || "상대 미상") + '</b><small>' + escapeHtml(match.map || "맵 미정") + ' · ' + escapeHtml(match.format || "경기방식 미상") + '</small></span><button type="button" class="manual-record-delete" data-record-url="' + escapeHtml(match.url) + '" data-record-date="' + escapeHtml(match.date || "") + '" data-record-opponent="' + escapeHtml(match.opponent || "") + '" data-record-map="' + escapeHtml(match.map || "") + '">삭제</button></div>').join("")
-    : '<p class="manual-record-empty">삭제할 수 있는 수기 전적이 없습니다.</p>';
+    ? '<p class="manual-record-count">검색 결과 ' + rows.length + '건 · 최신순 최대 30건 표시</p>' + rows.slice(0, 30).map((match) => '<div class="manual-record-item"><span><strong>' + escapeHtml(match.date || "날짜 미상") + '</strong><b>' + escapeHtml(match.opponent || "상대 미상") + '</b><small>' + escapeHtml(match.map || "맵 미정") + ' · ' + escapeHtml(match.format || "경기방식 미상") + ' · ' + escapeHtml(match.setNumber ? match.setNumber + "세트" : "") + '</small></span><button type="button" class="manual-record-delete" data-record-url="' + escapeHtml(match.url) + '" data-record-date="' + escapeHtml(match.date || "") + '" data-record-opponent="' + escapeHtml(match.opponent || "") + '" data-record-map="' + escapeHtml(match.map || "") + '">삭제</button></div>').join("")
+    : '<p class="manual-record-empty">조건에 맞는 수기 전적이 없습니다.</p>';
+}
+
+function changeSummary(summary, rows, direction) {
+  if (!summary) return;
+  let gamesDelta = 0;
+  for (const row of rows) {
+    const result = rowResult(row);
+    if (result === TXT.win) {
+      summary.wins = Math.max(0, Number(summary.wins || 0) + direction);
+      gamesDelta += 1;
+    } else if (result === TXT.loss) {
+      summary.losses = Math.max(0, Number(summary.losses || 0) + direction);
+      gamesDelta += 1;
+    }
+  }
+  summary.games = Math.max(0, Number(summary.games ?? (Number(summary.wins || 0) + Number(summary.losses || 0))) + direction * gamesDelta);
+  summary.rate = summary.games ? Math.round(Number(summary.wins || 0) * 1000 / summary.games) / 10 : 0;
+}
+
+function applyManualRecordDelta(added = [], removed = []) {
+  const profile = state.data?.profile;
+  if (!profile) return;
+  const removedUrls = new Set(removed.map((row) => String(row.url || "")).filter(Boolean));
+  let rows = (profile.matches || []).filter((row) => !removedUrls.has(String(row.url || "")));
+  const knownUrls = new Set(rows.map((row) => String(row.url || "")).filter(Boolean));
+  const inserted = added.filter((row) => row?.url && !knownUrls.has(String(row.url)));
+  rows = [...rows, ...inserted].sort((a, b) =>
+    String(b.date || "").localeCompare(String(a.date || ""))
+      || Number(a.setNumber || 0) - Number(b.setNumber || 0)
+  );
+  profile.matches = rows;
+  state.matchupRows = rows;
+  changeSummary(profile.total, inserted, 1);
+  changeSummary(profile.total, removed, -1);
+
+  const today = new Date();
+  const cutoff = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 29);
+  const isRecent30 = (row) => {
+    const date = new Date(String(row.date || "") + "T00:00:00");
+    return !Number.isNaN(date.getTime()) && date >= cutoff && date <= today;
+  };
+  changeSummary(profile.recent30, inserted.filter(isRecent30), 1);
+  changeSummary(profile.recent30, removed.filter(isRecent30), -1);
+
+  const raceTotals = profile.raceTotals?.combined;
+  if (raceTotals) {
+    for (const race of ["T", "Z", "P"]) {
+      const raceRows = (items) => items.filter((row) => String(row.opponentRace || "").toUpperCase() === race);
+      changeSummary(raceTotals[race], raceRows(inserted), 1);
+      changeSummary(raceTotals[race], raceRows(removed), -1);
+    }
+  }
+  render(state.data);
 }
 
 async function deleteManualRecord(button) {
@@ -831,13 +896,15 @@ async function deleteManualRecord(button) {
   button.disabled = true;
   button.textContent = "삭제 중";
   try {
-    await requestJson("/api/iakkang-records/manual", {
+    const localRecord = (state.data?.profile?.matches || []).find((row) => row.url === button.dataset.recordUrl);
+    const deleted = await requestJson("/api/iakkang-records/manual", {
       method: "DELETE",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url: button.dataset.recordUrl })
     });
-    await search(false);
+    applyManualRecordDelta([], [deleted.record || localRecord].filter(Boolean));
     renderManualRecordManagement();
+    setSearchState("success", deleted.message || "수기 전적을 삭제했습니다.");
   } catch (error) {
     button.disabled = false;
     button.textContent = "삭제";
@@ -1006,6 +1073,9 @@ $("recordEntryDialog").addEventListener("click", (event) => {
   event.preventDefault();
   event.stopPropagation();
   deleteManualRecord(button);
+});
+$("recordEntryDialog").addEventListener("input", (event) => {
+  if (event.target.matches("#manualRecordOpponentFilter, #manualRecordDateFilter")) renderManualRecordManagement();
 });
 $("recordEntryClose").addEventListener("click", () => $("recordEntryDialog").close());
 $("recordEntryCancel").addEventListener("click", () => $("recordEntryDialog").close());
