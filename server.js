@@ -3567,6 +3567,7 @@ const server = http.createServer(async (req, res) => {
     try {
       tierAdmin.assertWritableStorage();
       const body = await readJsonBody(req);
+      const clean = (value, limit) => String(value ?? "").replace(/\r\n/g, "\n").trim().slice(0, limit);
       const date = String(body.date || "").trim();
       const opponent = clean(body.opponent, 80);
       const opponentRace = String(body.opponentRace || "").toUpperCase();
