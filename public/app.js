@@ -621,10 +621,12 @@ function renderOpponentMatchup() {
 }
 
 let recordSetDrafts = [];
+let recordActiveSet = 0;
+let recordRevealedSets = 1;
 let recordTierRosterPromise = null;
 let recordTierRoster = null;
 let recordRaceLookupTimer = null;
-let recordRaceManuallyChosen = false;
+let recordOpponentRaceValue = "";
 const RECORD_MAP_OPTIONS = ["라데온", "녹아웃", "애티튜드", "폴리포이드", "오디세이", "옥타곤", "백룡", "아이올로스", "컬러리스 페이트", "네오 실피드", "마리골드", "폴스타"];
 function bindRecordEntryButton() {
   const button = $("recordEntryOpen");
@@ -639,8 +641,10 @@ function openRecordEntryDialog() {
     const localDate = new Date(now.getTime() + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
     $("recordDate").value = localDate || today.year + "-" + today.month + "-01";
     $("recordEntryStatus").textContent = "";
-    recordRaceManuallyChosen = false;
+    recordOpponentRaceValue = "";
     recordSetDrafts = [];
+    recordActiveSet = 0;
+    recordRevealedSets = 1;
     $("recordSetList").innerHTML = "";
     renderRecordSets();
     dialog.showModal();
@@ -649,11 +653,15 @@ function openRecordEntryDialog() {
 }
 
 function captureRecordSets() {
-  recordSetDrafts = [...document.querySelectorAll(".record-set")].map((card) => ({
-    result: card.querySelector(".record-set-result").value,
-    map: card.querySelector(".record-set-map").value.trim(),
-    memo: card.querySelector(".record-set-memo").value.trim()
-  }));
+  const nextDrafts = [...recordSetDrafts];
+  [...document.querySelectorAll(".record-set")].forEach((card, index) => {
+    nextDrafts[index] = {
+      result: card.querySelector(".record-set-result").value,
+      map: card.querySelector(".record-set-map").value.trim(),
+      memo: card.querySelector(".record-set-memo").value.trim()
+    };
+  });
+  recordSetDrafts = nextDrafts;
 }
 
 function renderRecordSets() {
@@ -667,7 +675,10 @@ function renderRecordSets() {
     const pickedMap = draft.map || "";
     const mapButtons = RECORD_MAP_OPTIONS.map((map) => '<button type="button" class="record-map-option ' + (pickedMap === map ? "is-selected" : "") + '" data-map="' + escapeHtml(map) + '" aria-pressed="' + (pickedMap === map) + '">' + escapeHtml(map) + '</button>').join("");
     const customSelected = pickedMap && !RECORD_MAP_OPTIONS.includes(pickedMap);
-    return '<article class="record-set" data-set-number="' + (index + 1) + '"><h3>' + (count === 1 ? '단판 경기' : (index + 1) + '세트 경기') + '</h3><div class="record-winner-title">승리 선수 선택</div><div class="record-winner-options"><button type="button" class="record-winner-option ' + (draft.result === "승" ? "is-selected iakkang-win" : "") + '" data-result="승" aria-pressed="' + (draft.result === "승") + '"><b>이아깽</b><span>승리</span></button><span class="record-winner-vs">VS</span><button type="button" class="record-winner-option ' + (draft.result === "패" ? "is-selected opponent-win" : "") + '" data-result="패" aria-pressed="' + (draft.result === "패") + '"><b>' + opponent + '</b><span>승리</span></button></div><select class="record-set-result" aria-label="승자"><option value="">승자를 선택하세요</option><option value="승" ' + (draft.result === "승" ? "selected" : "") + '>이아깽 승</option><option value="패" ' + (draft.result === "패" ? "selected" : "") + '>상대 승</option></select><div class="record-map-title">맵 선택</div><div class="record-map-options">' + mapButtons + '<button type="button" class="record-map-option record-map-custom ' + (customSelected ? "is-selected" : "") + '" data-map="__custom__" aria-pressed="' + Boolean(customSelected) + '">직접 입력</button></div><input class="record-set-map record-set-map-custom" maxlength="80" value="' + escapeHtml(customSelected ? pickedMap : "") + '" placeholder="맵 이름 직접 입력" ' + (customSelected ? "" : "hidden") + '><label class="record-set-memo-label">세트 메모 (선택)<input class="record-set-memo" maxlength="200" value="' + escapeHtml(draft.memo || '') + '" placeholder="필요할 때만 입력"></label></article>';
+    const headerSummary = [draft.result === "승" ? "이아깽 승" : draft.result === "패" ? escapeHtml($("recordOpponent").value.trim() || "상대") + " 승" : "", pickedMap ? escapeHtml(pickedMap) : ""].filter(Boolean).join(" · ");
+    const unlocked = index < recordRevealedSets;
+    const active = index === recordActiveSet && unlocked;
+    return '<article class="record-set ' + (active ? "is-active" : "") + ' ' + (draft.result && draft.map ? "is-complete" : "") + '" data-set-number="' + (index + 1) + '"><button type="button" class="record-set-header" data-set-index="' + index + '" aria-expanded="' + active + '" ' + (unlocked ? "" : "disabled") + '><strong>' + (count === 1 ? '단판' : (index + 1) + '세트') + '</strong><span class="record-set-summary">' + headerSummary + '</span><span class="record-set-chevron" aria-hidden="true">⌄</span></button><div class="record-set-content" ' + (active ? "" : "hidden") + '><div class="record-winner-title">승자</div><div class="record-winner-options"><button type="button" class="record-winner-option ' + (draft.result === "승" ? "is-selected iakkang-win" : "") + '" data-result="승" aria-pressed="' + (draft.result === "승") + '"><b>이아깽</b></button><span class="record-winner-vs">VS</span><button type="button" class="record-winner-option ' + (draft.result === "패" ? "is-selected opponent-win" : "") + '" data-result="패" aria-pressed="' + (draft.result === "패") + '"><b>' + opponent + '</b></button></div><select class="record-set-result" aria-label="승자"><option value="">승자를 선택하세요</option><option value="승" ' + (draft.result === "승" ? "selected" : "") + '>이아깽 승</option><option value="패" ' + (draft.result === "패" ? "selected" : "") + '>상대 승</option></select><div class="record-map-title">맵</div><div class="record-map-options">' + mapButtons + '<button type="button" class="record-map-option record-map-custom ' + (customSelected ? "is-selected" : "") + '" data-map="__custom__" aria-pressed="' + Boolean(customSelected) + '">다른 맵</button></div><input class="record-set-map record-set-map-custom" maxlength="80" value="' + escapeHtml(customSelected ? pickedMap : "") + '" placeholder="맵 이름 직접 입력" ' + (customSelected ? "" : "hidden") + '><label class="record-set-memo-label">세트 메모 (선택)<input class="record-set-memo" maxlength="200" value="' + escapeHtml(draft.memo || '') + '" placeholder="필요할 때만 입력"></label></div></article>';
   }).join('');
 }
 
@@ -696,7 +707,7 @@ function recordRaceCode(value) {
 
 function updateRecordRaceBadge() {
   const badge = $("recordRaceBadge");
-  const race = $("recordOpponentRace").value;
+  const race = recordOpponentRaceValue;
   const labels = { T: ["테란", "T"], Z: ["저그", "Z"], P: ["프로토스", "P"] };
   if (!race || !labels[race]) {
     badge.hidden = true;
@@ -712,37 +723,36 @@ function updateRecordRaceBadge() {
 async function lookupRecordOpponentRace() {
   const opponent = $("recordOpponent").value.trim();
   const status = $("recordRaceStatus");
-  const raceSelect = $("recordOpponentRace");
   if (!opponent) {
-    raceSelect.value = "";
+    recordOpponentRaceValue = "";
+    updateRecordRaceBadge();
     status.textContent = "상대 이름을 입력하면 티어표에서 종족을 찾습니다.";
     return;
   }
   status.textContent = "티어표에서 종족 확인 중…";
   try {
     const roster = await loadRecordTierRoster();
-    if ($("recordOpponent").value.trim() !== opponent || recordRaceManuallyChosen) return;
+    if ($("recordOpponent").value.trim() !== opponent) return;
     const key = compactRecordName(opponent);
     const player = roster.find((entry) => compactRecordName(entry.name) === key);
     const race = recordRaceCode(player?.race);
     if (race) {
-      raceSelect.value = race;
+      recordOpponentRaceValue = race;
       updateRecordRaceBadge();
-      status.textContent = "티어표 기준 종족을 자동으로 표시했습니다. 필요하면 직접 바꿀 수 있습니다.";
+      status.textContent = "티어표 기준 종족을 이름 옆에 표시했습니다.";
     } else {
-      raceSelect.value = "";
+      recordOpponentRaceValue = "";
       updateRecordRaceBadge();
-      status.textContent = "티어표에서 종족을 찾지 못했습니다. 종족을 직접 선택해 주세요.";
+      status.textContent = "티어표에서 종족을 찾지 못했습니다.";
     }
   } catch {
-    status.textContent = "종족 자동 확인을 못했습니다. 종족을 직접 선택해 주세요.";
+    status.textContent = "종족 자동 확인을 하지 못했습니다.";
   }
 }
 
 function scheduleRecordRaceLookup() {
   clearTimeout(recordRaceLookupTimer);
-  recordRaceManuallyChosen = false;
-  $("recordOpponentRace").value = "";
+  recordOpponentRaceValue = "";
   updateRecordRaceBadge();
   if (!$("recordOpponent").value.trim()) {
     $("recordRaceStatus").textContent = "상대 이름을 입력하면 티어표에서 종족을 찾습니다.";
@@ -755,7 +765,8 @@ async function saveManualRecords(event) {
   event.preventDefault();
   captureRecordSets();
   const opponent = $("recordOpponent").value.trim();
-  const sets = recordSetDrafts.map((row, index) => ({ ...row, setNumber: index + 1 })).filter((row) => row.result || row.map || row.memo);
+  const setCount = Number($("recordFormat").value.match(/^\d+/)?.[0]) || 1;
+  const sets = recordSetDrafts.slice(0, setCount).map((row, index) => ({ ...row, setNumber: index + 1 })).filter((row) => row.result || row.map || row.memo);
   if (!opponent) { $("recordEntryStatus").textContent = "상대 이름을 입력해 주세요."; return; }
   if (!sets.length || sets.some((row) => !row.result || !row.map)) { $("recordEntryStatus").textContent = "기록할 세트마다 승자와 맵을 입력해 주세요."; return; }
   const submit = $("recordEntrySave");
@@ -768,7 +779,7 @@ async function saveManualRecords(event) {
       body: JSON.stringify({
         date: $("recordDate").value,
         opponent,
-        opponentRace: $("recordOpponentRace").value,
+        opponentRace: recordOpponentRaceValue,
         eventType: $("recordEventType").value,
         eventDetail: $("recordEventDetail").value.trim(),
         teamMatch: $("recordTeamMatch").value.trim(),
@@ -857,22 +868,45 @@ $("searchButton").addEventListener("click", () => search(false));
 $("refreshButton").addEventListener("click", () => search(true));
 $("matchupSearchButton").addEventListener("click", renderOpponentMatchup);
 $("matchupInput").addEventListener("keydown", (event) => { if (event.key === "Enter") renderOpponentMatchup(); });
-$("recordFormat").addEventListener("change", renderRecordSets);
+$("recordFormat").addEventListener("change", () => {
+  recordActiveSet = 0;
+  recordRevealedSets = 1;
+  renderRecordSets();
+});
 $("recordOpponent").addEventListener("input", () => {
   const opponent = $("recordOpponent").value.trim() || "상대 선수";
   document.querySelectorAll(".record-winner-option[data-result='패'] b").forEach((name) => { name.textContent = opponent; });
   scheduleRecordRaceLookup();
 });
-$("recordOpponentRace").addEventListener("change", () => {
-  recordRaceManuallyChosen = true;
-  updateRecordRaceBadge();
+$("recordSetList").addEventListener("input", (event) => {
+  if (event.target.matches(".record-set-map-custom, .record-set-memo")) captureRecordSets();
+});
+$("recordSetList").addEventListener("change", (event) => {
+  if (!event.target.matches(".record-set-map-custom")) return;
+  captureRecordSets();
+  const card = event.target.closest(".record-set");
+  const setIndex = Number(card?.dataset.setNumber) - 1;
+  if (setIndex === 0 && event.target.value.trim() && card.querySelector(".record-set-result").value && document.querySelectorAll(".record-set").length > 1) {
+    recordRevealedSets = Math.max(recordRevealedSets, 2);
+    recordActiveSet = 1;
+    renderRecordSets();
+  }
 });
 $("recordSetList").addEventListener("click", (event) => {
   const winner = event.target.closest(".record-winner-option");
   const mapButton = event.target.closest(".record-map-option");
-  if (!winner && !mapButton) return;
+  const setHeader = event.target.closest(".record-set-header");
+  if (!winner && !mapButton && !setHeader) return;
   const card = event.target.closest(".record-set");
   if (!card) return;
+  const setIndex = Number(card.dataset.setNumber) - 1;
+  if (setHeader) {
+    if (setIndex >= recordRevealedSets) return;
+    captureRecordSets();
+    recordActiveSet = setIndex;
+    renderRecordSets();
+    return;
+  }
   if (winner) {
     const result = winner.dataset.result;
     card.querySelector(".record-set-result").value = result;
@@ -883,6 +917,14 @@ $("recordSetList").addEventListener("click", (event) => {
       button.classList.toggle("opponent-win", selected && result === "패");
       button.setAttribute("aria-pressed", String(selected));
     });
+    captureRecordSets();
+    const selectedMap = card.querySelector(".record-set-map").value.trim();
+    if (setIndex + 1 < document.querySelectorAll(".record-set").length && (setIndex > 0 || selectedMap)) {
+      recordRevealedSets = Math.max(recordRevealedSets, setIndex + 2);
+      recordActiveSet = setIndex + 1;
+      renderRecordSets();
+      return;
+    }
   }
   if (mapButton) {
     const isCustom = mapButton.dataset.map === "__custom__";
@@ -896,8 +938,18 @@ $("recordSetList").addEventListener("click", (event) => {
     else if (RECORD_MAP_OPTIONS.includes(mapInput.value)) mapInput.value = "";
     mapInput.hidden = !isCustom;
     if (isCustom) mapInput.focus();
+    captureRecordSets();
+    if (setIndex === 0 && card.querySelector(".record-set-result").value && mapInput.value && document.querySelectorAll(".record-set").length > 1) {
+      recordRevealedSets = Math.max(recordRevealedSets, 2);
+      recordActiveSet = 1;
+      renderRecordSets();
+      return;
+    }
+    captureRecordSets();
+    return;
   }
   captureRecordSets();
+  renderRecordSets();
 });
 $("recordEntryForm").addEventListener("submit", saveManualRecords);
 $("recordEntryClose").addEventListener("click", () => $("recordEntryDialog").close());
