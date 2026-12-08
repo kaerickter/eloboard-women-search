@@ -148,7 +148,61 @@
 .record-winner-option.is-selected::after{position:absolute;top:-13px;right:8px;padding:3px 8px;border:2px solid #fff;border-radius:999px;background:#1f2937;color:#fff;content:"✓ 선택됨";font-size:14px;font-weight:950;line-height:1.2}
 .record-map-option.is-selected{border:3px solid #29217f;background:#5145cd;color:#fff;box-shadow:0 0 0 4px #5145cd33,0 5px 12px #30257b40;font-weight:950}
 .record-map-option.is-selected::before{content:"✓ ";font-weight:1000}
+.record-entry-dialog{min-height:min(80vh,900px)}
+.record-entry-dialog form{min-height:inherit}
+.record-dialog-fields{grid-template-columns:minmax(170px,.65fr) minmax(230px,.9fr) minmax(300px,1.45fr)}
+.record-dialog-fields .record-date-field{grid-column:auto}
+.record-opponent-field{grid-column:auto}
+.record-opponent-input-row>input{font-size:24px}
+.record-set-header strong,.record-set-summary{font-size:17px}
+.record-winner-title,.record-map-title{font-size:23px}
+.record-winner-option{font-size:24px}
+.record-map-option{font-size:21px}
+.record-set-memo-label input,.record-set-map-custom{font-size:23px!important}
+.manual-record-management{margin-top:18px;border:1px solid var(--line);border-radius:10px;background:#fff}
+.manual-record-management>summary{padding:14px 16px;color:var(--ink);font-size:18px;font-weight:900;cursor:pointer}
+.manual-record-list{display:grid;gap:8px;padding:0 12px 12px}
+.manual-record-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fafbff}
+.manual-record-item>span{display:grid;grid-template-columns:auto auto 1fr;align-items:baseline;gap:12px;min-width:0}
+.manual-record-item strong,.manual-record-item b{color:var(--ink);font-size:16px}
+.manual-record-item small{overflow:hidden;color:var(--muted);font-size:14px;text-overflow:ellipsis;white-space:nowrap}
+.manual-record-delete{flex:none;min-height:38px;padding:7px 14px;border:1px solid #c95b64;border-radius:7px;background:#fff!important;color:#9d3340!important;font-size:15px;font-weight:900}
+.manual-record-delete:hover{background:#fff0f1!important}
+.manual-record-empty{margin:0;padding:12px;color:var(--muted);font-size:16px}
+.profile-title-iakkang{align-items:center;gap:16px;margin-bottom:14px}
+.profile-title-iakkang .profile-identity{display:flex;align-items:center;gap:12px;flex:none}
+.profile-inline-stats{display:flex;align-items:stretch;gap:10px;flex:1;min-width:0}
+.profile-inline-stat{display:grid;grid-template-columns:auto auto;align-content:center;column-gap:12px;row-gap:3px;min-width:145px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.profile-inline-stat span{grid-column:1/-1;color:var(--muted);font-size:13px;font-weight:800}
+.profile-inline-stat strong{color:var(--ink);font-size:19px}
+.profile-inline-stat small{align-self:center;color:var(--muted);font-size:13px}
+.profile-title-iakkang .record-entry-open{flex:none;width:165px;min-width:165px;min-height:62px;padding:12px 18px;font-size:20px}
+.period-stat{padding:13px 12px}
+.period-stat span{color:#39443d;font-size:14px;font-weight:900}
+.period-stat b{margin-top:7px;color:#202a24;font-size:26px;font-weight:950;letter-spacing:.01em}
+.period-stat.win b{color:#167246}
+.period-stat.loss b{color:#b8323f}
+.period-row>strong{font-size:18px;font-weight:950}
 @media(max-width:680px){
+  .record-entry-dialog{min-height:0}
+  .record-dialog-fields{grid-template-columns:1fr 1fr}
+  .record-dialog-fields .record-date-field{grid-column:1/-1}
+  .record-opponent-field{grid-column:auto}
+  .record-winner-option{font-size:21px}
+  .record-map-option{font-size:18px}
+  .record-set-header strong,.record-set-summary{font-size:16px}
+  .manual-record-item>span{grid-template-columns:auto 1fr;gap:4px 9px}
+  .manual-record-item small{grid-column:1/-1}
+  .profile-title-iakkang{display:grid;grid-template-columns:1fr auto;gap:10px}
+  .profile-title-iakkang .profile-identity{grid-column:1}
+  .profile-inline-stats{grid-column:1/-1;grid-row:2}
+  .profile-title-iakkang .record-entry-open{grid-column:2;grid-row:1;width:136px;min-width:136px;min-height:62px;padding:10px;font-size:19px}
+  .profile-inline-stat{flex:1;min-width:0;padding:7px 8px}
+  .profile-inline-stat strong{font-size:17px}
+  .profile-inline-stat small{font-size:12px}
+  .period-stat span{font-size:13px}
+  .period-stat b{font-size:23px}
+  .period-row>strong{font-size:17px}
   .profile-summary-row.has-record-entry{grid-template-columns:minmax(0,1fr) auto;gap:8px}
   .profile-summary-row.has-record-entry .profile-cards{grid-template-columns:repeat(2,minmax(0,1fr))}
   .profile-summary-row.has-record-entry .record-entry-open{width:128px;min-height:52px;padding:8px;font-size:16px}
@@ -211,6 +265,59 @@
 #recordEntryDialog .record-set-summary{color:#4e596b!important}
 @media(max-width:900px){#recordEntryDialog .record-dialog-fields{grid-template-columns:minmax(105px,.72fr) minmax(145px,.95fr) minmax(220px,1.45fr);gap:12px}#recordEntryDialog .record-opponent-field{grid-column:auto}}
 @media(max-width:680px){#recordEntryDialog .record-dialog-fields{grid-template-columns:1fr}#recordEntryDialog .record-opponent-field{grid-column:auto}}
-.profile-period-section .profile-match.has-manual-management{grid-template-columns:108px minmax(88px,.72fr) 64px minmax(68px,.55fr) minmax(118px,1.15fr) minmax(118px,.85fr) 68px}
-.manual-record-delete{min-height:30px;padding:4px 8px;border:1px solid #c95b64;border-radius:6px;background:#fff!important;color:#9d3340!important;font-size:12px;font-weight:900}
-.manual-record-delete:hover{background:#fff0f1!important}
+
+/* Final record-dialog layout overrides */
+#recordEntryDialog{min-height:min(80vh,900px)}
+#recordEntryDialog form{min-height:inherit}
+#recordEntryDialog .record-dialog-fields{grid-template-columns:minmax(170px,.65fr) minmax(230px,.9fr) minmax(300px,1.45fr);gap:16px}
+#recordEntryDialog .record-opponent-input-row>input{font-size:24px}
+#recordEntryDialog .record-set-header strong,#recordEntryDialog .record-set-summary{font-size:17px}
+#recordEntryDialog .record-winner-title,#recordEntryDialog .record-map-title{font-size:23px}
+#recordEntryDialog .record-winner-option{font-size:24px}
+#recordEntryDialog .record-map-option{font-size:21px}
+#recordEntryDialog .record-set-memo-label input,#recordEntryDialog .record-set-map-custom{font-size:23px!important}
+#recordEntryDialog .manual-record-management{margin-top:18px;border:1px solid var(--line);border-radius:10px;background:#fff}
+#recordEntryDialog .manual-record-management>summary{padding:14px 16px;color:var(--ink);font-size:18px;font-weight:900;cursor:pointer}
+#recordEntryDialog .manual-record-list{display:grid;gap:8px;padding:0 12px 12px}
+#recordEntryDialog .manual-record-item{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:#fafbff}
+#recordEntryDialog .manual-record-item>span{display:grid;grid-template-columns:auto auto 1fr;align-items:baseline;gap:12px;min-width:0}
+#recordEntryDialog .manual-record-item strong,#recordEntryDialog .manual-record-item b{color:var(--ink);font-size:16px}
+#recordEntryDialog .manual-record-item small{overflow:hidden;color:var(--muted);font-size:14px;text-overflow:ellipsis;white-space:nowrap}
+#recordEntryDialog .manual-record-delete{flex:none;min-height:38px;padding:7px 14px;border:1px solid #c95b64;border-radius:7px;background:#fff!important;color:#9d3340!important;font-size:15px;font-weight:900}
+#recordEntryDialog .manual-record-empty{margin:0;padding:12px;color:var(--muted);font-size:16px}
+.profile-title-iakkang{align-items:center;gap:16px;margin-bottom:14px}
+.profile-title-iakkang .profile-identity{display:flex;align-items:center;gap:12px;flex:none}
+.profile-title-iakkang .profile-inline-stats{display:flex;align-items:stretch;gap:10px;flex:1;min-width:0}
+.profile-title-iakkang .profile-inline-stat{display:grid;grid-template-columns:auto auto;align-content:center;column-gap:12px;row-gap:3px;min-width:145px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:#fff}
+.profile-title-iakkang .profile-inline-stat span{grid-column:1/-1;color:var(--muted);font-size:13px;font-weight:800}
+.profile-title-iakkang .profile-inline-stat strong{color:var(--ink);font-size:19px}
+.profile-title-iakkang .profile-inline-stat small{align-self:center;color:var(--muted);font-size:13px}
+.profile-title-iakkang .record-entry-open{flex:none;width:165px;min-width:165px;min-height:62px;padding:12px 18px;font-size:20px}
+.period-stat{padding:13px 12px}
+.period-stat span{color:#39443d;font-size:14px;font-weight:900}
+.period-stat b{margin-top:7px;color:#202a24;font-size:26px;font-weight:950;letter-spacing:.01em}
+.period-stat.win b{color:#167246}
+.period-stat.loss b{color:#b8323f}
+.period-row>strong{font-size:18px;font-weight:950}
+@media(max-width:900px){#recordEntryDialog .record-dialog-fields{grid-template-columns:minmax(130px,.65fr) minmax(180px,.9fr) minmax(240px,1.45fr)}}
+@media(max-width:680px){
+ #recordEntryDialog{min-height:0}
+ #recordEntryDialog .record-dialog-fields{grid-template-columns:1fr 1fr}
+ #recordEntryDialog .record-date-field{grid-column:1/-1}
+ #recordEntryDialog .record-winner-option{font-size:21px}
+ #recordEntryDialog .record-map-option{font-size:18px}
+ #recordEntryDialog .record-set-content .record-map-option{min-height:50px;padding:8px 5px;font-size:18px}
+ #recordEntryDialog .record-set-header strong,#recordEntryDialog .record-set-summary{font-size:16px}
+ #recordEntryDialog .manual-record-item>span{grid-template-columns:auto 1fr;gap:4px 9px}
+ #recordEntryDialog .manual-record-item small{grid-column:1/-1}
+ .profile-title-iakkang{display:grid;grid-template-columns:1fr auto;gap:10px}
+ .profile-title-iakkang .profile-identity{grid-column:1}
+ .profile-title-iakkang .profile-inline-stats{grid-column:1/-1;grid-row:2}
+ .profile-title-iakkang .record-entry-open{grid-column:2;grid-row:1;width:136px;min-width:136px;min-height:62px;padding:10px;font-size:19px}
+ .profile-title-iakkang .profile-inline-stat{flex:1;min-width:0;padding:7px 8px}
+ .profile-title-iakkang .profile-inline-stat strong{font-size:17px}
+ .profile-title-iakkang .profile-inline-stat small{font-size:12px}
+ .period-stat span{font-size:13px}
+ .period-stat b{font-size:23px}
+ .period-row>strong{font-size:17px}
+}
