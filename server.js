@@ -3668,6 +3668,54 @@ const server = http.createServer(async (req, res) => {
       return send(res, error.statusCode || 500, JSON.stringify({ error: error.message || "전적을 저장하지 못했습니다." }), "application/json; charset=utf-8");
     }
   }
+  if (url.pathname === "/api/iakkang-records/manual" && req.method === "DELETE") {
+    if (!requestIsSameOrigin(req)) return send(res, 403, JSON.stringify({ error: "같은 사이트 화면에서만 수기 전적을 삭제할 수 있습니다." }), "application/json; charset=utf-8");
+    try {
+      tierAdmin.assertWritableStorage();
+      const body = await readJsonBody(req);
+      const clean = (value, limit) => String(value ?? "").replace(/\r\n/g, "\n").trim().slice(0, limit);
+      const recordUrl = clean(body.url, 1000);
+      if (!recordUrl.startsWith("manual:iakkang:")) {
+        return send(res, 400, JSON.stringify({ error: "삭제할 수 있는 수기 전적이 아닙니다." }), "application/json; charset=utf-8");
+      }
+      await ensureSpawnDiaryStorage();
+      await ensureIakkangRecordStore();
+      const current = await loadIakkangRecordState();
+      if (!current?.matches?.length) throw new Error("이아깽 전적 저장본을 불러오지 못했습니다.");
+      const client = await tierAdmin.pool.connect();
+      let nextState;
+      let diaryDeleted = 0;
+      try {
+        await client.query("BEGIN");
+        await client.query("SELECT pg_advisory_xact_lock($1)", [7310930]);
+        const stored = await client.query("SELECT payload FROM imported_player_records WHERE player_key=$1 FOR UPDATE", ["iakkang"]);
+        const base = stored.rows[0]?.payload && Array.isArray(stored.rows[0].payload.matches)
+          ? stored.rows[0].payload
+          : current;
+        const matches = Array.isArray(base.matches) ? base.matches : [];
+        const exists = matches.some((row) => row.source === "manual" && row.url === recordUrl);
+        if (!exists) throw Object.assign(new Error("해당 수기 전적을 찾지 못했습니다. 새로고침 후 다시 확인해 주세요."), { statusCode: 404 });
+        const nextMatches = matches.filter((row) => !(row.source === "manual" && row.url === recordUrl));
+        const diaryResult = await client.query(
+          "DELETE FROM spawn_diary_entries WHERE source_sheet_id=$1 AND source_url=$2",
+          ["record-search-manual", recordUrl]
+        );
+        diaryDeleted = Number(diaryResult.rowCount || 0);
+        nextState = await saveIakkangRecordState({ ...base, matches: nextMatches }, client);
+        await client.query("COMMIT");
+      } catch (error) {
+        await client.query("ROLLBACK").catch(() => {});
+        iakkangRecordMemory = current;
+        throw error;
+      } finally {
+        client.release();
+      }
+      profileCache.delete(IAKKANG_WR_ID);
+      return send(res, 200, JSON.stringify({ ok: true, deleted: 1, diaryDeleted, total: nextState.matches.length, message: "수기 전적 1건을 전적검색과 스폰일지에서 삭제했습니다." }), "application/json; charset=utf-8");
+    } catch (error) {
+      return send(res, error.statusCode || 500, JSON.stringify({ error: error.message || "수기 전적을 삭제하지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
   if (url.pathname === "/api/data") {
     try {
       const force = url.searchParams.get("refresh") === "1";
