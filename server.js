@@ -2204,6 +2204,13 @@ function iakkangManualDuplicateKey(row) {
   ].join("|");
 }
 
+function iakkangRowsWithSharedSessionMemo(rows) {
+  const input = Array.isArray(rows) ? rows : [];
+  const sharedMemo = input.map((row) => String(row?.memo || "").trim()).find(Boolean) || "";
+  if (!sharedMemo) return input;
+  return input.map((row) => ({ ...row, memo: sharedMemo }));
+}
+
 function inferIakkangEventMetadata(row) {
   const memo = String(row?.memo || "").trim();
   if (!memo) return row;
@@ -4551,7 +4558,7 @@ const server = http.createServer(async (req, res) => {
       const result = await tierAdmin.pool.query(`
         SELECT id, match_date, game_format, opponent, tier, opponent_race,
           map_name, result, opponent_build, my_build, feedback, reflection,
-          keywords, replay_number, source_position
+          keywords, replay_number, source_position, source_sheet_id, source_row
         FROM spawn_diary_entries
         ORDER BY
           match_date DESC NULLS LAST,
@@ -5368,6 +5375,8 @@ const server = http.createServer(async (req, res) => {
           memo: clean(input?.memo, 200), source: "manual", url: ""
         };
       });
+      const rowsWithSharedMemo = iakkangRowsWithSharedSessionMemo(inputs);
+      inputs.splice(0, inputs.length, ...rowsWithSharedMemo);
       await ensureSpawnDiaryStorage();
       await ensureIakkangRecordStore();
       const current = await loadIakkangRecordState() || readBundledIakkangArchive();
