@@ -202,7 +202,7 @@ function newestMatchFirst(a, b) {
     const bSet = setNumber(b);
     const aGroup = Number(a?.source_row || 0) - (aSet - 1);
     const bGroup = Number(b?.source_row || 0) - (bSet - 1);
-    return bGroup - aGroup || aSet - bSet || Number(b?.id || 0) - Number(a?.id || 0);
+    return bGroup - aGroup || bSet - aSet || Number(b?.id || 0) - Number(a?.id || 0);
   }
   return Number(b?.source_row || 0) - Number(a?.source_row || 0)
     || Number(b?.id || 0) - Number(a?.id || 0);

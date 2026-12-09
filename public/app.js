@@ -979,7 +979,7 @@ function sortMatchesByRegistrationNewest(rows) {
     return b.index - a.index;
   });
   return groups.flatMap((group) => group.rows.sort((a, b) =>
-    Number(a?.setNumber || 0) - Number(b?.setNumber || 0)
+    Number(b?.setNumber || 0) - Number(a?.setNumber || 0)
   ));
 }
 
