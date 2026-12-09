@@ -45,6 +45,11 @@
   --matchup-muted: var(--theme-muted);
 }
 
+/* Keep these two sections available by URL but out of the shared site menu. */
+.site-tab[href*="matchup.html"] {
+  display: none !important;
+}
+
 html {
   background: var(--theme-bg);
 }
