@@ -1,3 +1,6 @@
+.site-nav > .site-tab.matchup,
+.site-nav > .site-tab.university { display: none !important; }
+
 .site-nav .tournament-menu {
   position: relative;
   flex: 0 0 var(--menu-tab-width, 145px);

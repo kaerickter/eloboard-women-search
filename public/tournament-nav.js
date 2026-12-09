@@ -96,7 +96,7 @@
 
   const css = document.createElement('link');
   css.rel = 'stylesheet';
-  css.href = './tournament-nav.css?v=20261105-shared-dropdown';
+    css.href = './tournament-nav.css?v=20261210-hide-matchup-university';
   document.head.append(css);
   function setupMenus() { setupTournamentMenu(); setupCalculatorMenu(); setupBroadcastMenu(); }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupMenus);
