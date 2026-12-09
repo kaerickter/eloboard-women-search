@@ -263,6 +263,9 @@
 #recordEntryDialog .record-set-content .record-map-option.is-selected{background:#6454dc!important;color:#fff!important;border:2px solid #3c2fae!important;box-shadow:inset 0 0 0 1px #ffffff44,0 0 0 2px #6454dc33!important}
 #recordEntryDialog .record-set.is-active{border:1px solid #d5dbe5!important;box-shadow:none!important}
 #recordEntryDialog .record-set-summary{color:#4e596b!important}
+#recordEntryDialog .record-set.is-complete .record-set-summary{color:#3f35b3!important;font-weight:900}
+#recordEntryDialog .record-map-summary{display:inline-flex;align-items:center;gap:4px;padding:2px 8px;border:1px solid #c6c0ff;border-radius:999px;background:#efedff;color:#3f35b3;font-weight:950}
+#recordEntryDialog .record-map-summary>span{font-size:.9em}
 @media(max-width:900px){#recordEntryDialog .record-dialog-fields{grid-template-columns:minmax(105px,.72fr) minmax(145px,.95fr) minmax(220px,1.45fr);gap:12px}#recordEntryDialog .record-opponent-field{grid-column:auto}}
 @media(max-width:680px){#recordEntryDialog .record-dialog-fields{grid-template-columns:1fr}#recordEntryDialog .record-opponent-field{grid-column:auto}}
 

@@ -665,13 +665,23 @@ function openRecordEntryDialog() {
 function captureRecordSets() {
   const nextDrafts = [...recordSetDrafts];
   [...document.querySelectorAll(".record-set")].forEach((card, index) => {
-    nextDrafts[index] = {
+    const setIndex = Number(card.dataset.setNumber) - 1;
+    const draftIndex = Number.isInteger(setIndex) && setIndex >= 0 ? setIndex : index;
+    nextDrafts[draftIndex] = {
       result: card.querySelector(".record-set-result").value,
-      map: card.querySelector(".record-set-map").value.trim(),
+      map: recordSetMapValue(card),
       memo: card.querySelector(".record-set-memo").value.trim()
     };
   });
   recordSetDrafts = nextDrafts;
+}
+
+function recordSetMapValue(card) {
+  const selectedButton = card.querySelector(".record-map-option.is-selected");
+  if (selectedButton && selectedButton.dataset.map !== "__custom__") {
+    return String(selectedButton.dataset.map || "").trim();
+  }
+  return String(card.querySelector(".record-set-map")?.value || "").trim();
 }
 
 function renderRecordSets() {
@@ -686,7 +696,9 @@ function renderRecordSets() {
     const mapButtons = RECORD_MAP_OPTIONS.map((map) => '<button type="button" class="record-map-option ' + (pickedMap === map ? "is-selected" : "") + '" data-map="' + escapeHtml(map) + '" aria-pressed="' + (pickedMap === map) + '">' + escapeHtml(map) + '</button>').join("");
     const customSelected = pickedMap && !RECORD_MAP_OPTIONS.includes(pickedMap);
     const winnerSummary = draft.result === "승" ? "이아깽 승" : draft.result === "패" ? escapeHtml($("recordOpponent").value.trim() || "상대") + " 승" : "";
-    const mapSummary = pickedMap ? escapeHtml(pickedMap) : draft.result ? "맵 미선택" : "";
+    const mapSummary = pickedMap
+      ? '<span class="record-map-summary"><span aria-hidden="true">✓</span> ' + escapeHtml(pickedMap) + '</span>'
+      : draft.result ? "맵 미선택" : "";
     const headerSummary = [winnerSummary, mapSummary].filter(Boolean).join(" · ");
     const unlocked = index < recordRevealedSets;
     const active = index === recordActiveSet && unlocked;
@@ -1082,7 +1094,7 @@ $("recordSetList").addEventListener("click", (event) => {
       button.setAttribute("aria-pressed", String(selected));
     });
     captureRecordSets();
-    const selectedMap = card.querySelector(".record-set-map").value.trim();
+    const selectedMap = recordSetMapValue(card);
     if (selectedMap && setIndex + 1 < document.querySelectorAll(".record-set").length) {
       recordRevealedSets = Math.max(recordRevealedSets, setIndex + 2);
       recordActiveSet = setIndex + 1;
