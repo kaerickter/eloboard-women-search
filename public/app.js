@@ -525,7 +525,7 @@ function renderProfile(data) {
     const outcome = rowResult(match);
     const resultClass = outcome === TXT.win ? "result-win" : "result-loss";
     const event = [match.eventType, match.eventDetail, match.teamMatch].filter(Boolean).join(" · ");
-    const format = [match.format, match.setNumber ? match.setNumber + "세트" : ""].filter(Boolean).join(" · ");
+    const format = [match.format, match.format !== "단판" && match.setNumber ? match.setNumber + "세트" : ""].filter(Boolean).join(" · ");
     return '<div class="profile-match ' + resultClass + '"><span data-label="날짜">' + escapeHtml(match.date) + '</span><strong data-label="상대">' + escapeHtml(match.opponent) + '</strong><span data-label="결과" class="match-result-text">' + escapeHtml(outcome || "미정") + '</span><span data-label="맵">' + escapeHtml(match.map || "미정") + '</span><span data-label="경기종류" class="profile-match-memo">' + escapeHtml(event || "미분류") + '</span><span data-label="경기방식·세트">' + escapeHtml(format || "미정") + '</span></div>';
   };
   const matchWindow = currentMatchWindow();
@@ -616,7 +616,7 @@ function renderOpponentMatchup() {
   const rows = matches.map((row) => {
     const result = rowResult(row);
     const team = [row.eventType, row.eventDetail, row.teamMatch].filter(Boolean).join(' · ');
-    const format = [row.format, row.setNumber ? row.setNumber + '세트' : ''].filter(Boolean).join(' · ');
+    const format = [row.format, row.format !== '단판' && row.setNumber ? row.setNumber + '세트' : ''].filter(Boolean).join(' · ');
     return '<div class="matchup-match ' + (result === TXT.win ? 'result-win' : 'result-loss') + '"><time>' + escapeHtml(row.date) + '</time><b>' + escapeHtml(result || '미정') + '</b><span>' + escapeHtml(row.map || '맵 미정') + '</span><small>' + escapeHtml([team, format].filter(Boolean).join(' · ')) + '</small></div>';
   }).join('');
   $("matchupRows").innerHTML = rows || '<p class="matchup-hint">표시할 전적이 없습니다.</p>';
@@ -878,7 +878,7 @@ function renderManualRecordManagement() {
       && (!dateQuery || String(match.date || "") === dateQuery)
   ).sort((a, b) => String(b.date || "").localeCompare(String(a.date || "")));
   list.innerHTML = rows.length
-    ? '<p class="manual-record-count">검색 결과 ' + rows.length + '건 · 최신순 최대 30건 표시</p>' + rows.slice(0, 30).map((match) => '<div class="manual-record-item"><span><strong>' + escapeHtml(match.date || "날짜 미상") + '</strong><b>' + escapeHtml(match.opponent || "상대 미상") + '</b><small>' + escapeHtml(match.map || "맵 미정") + ' · ' + escapeHtml(match.format || "경기방식 미상") + ' · ' + escapeHtml(match.setNumber ? match.setNumber + "세트" : "") + '</small></span><button type="button" class="manual-record-delete" data-record-url="' + escapeHtml(match.url) + '" data-record-date="' + escapeHtml(match.date || "") + '" data-record-opponent="' + escapeHtml(match.opponent || "") + '" data-record-map="' + escapeHtml(match.map || "") + '">삭제</button></div>').join("")
+    ? '<p class="manual-record-count">검색 결과 ' + rows.length + '건 · 최신순 최대 30건 표시</p>' + rows.slice(0, 30).map((match) => '<div class="manual-record-item"><span><strong>' + escapeHtml(match.date || "날짜 미상") + '</strong><b>' + escapeHtml(match.opponent || "상대 미상") + '</b><small>' + escapeHtml(match.map || "맵 미정") + ' · ' + escapeHtml(match.format || "경기방식 미상") + ' · ' + escapeHtml(match.format !== "단판" && match.setNumber ? match.setNumber + "세트" : "") + '</small></span><button type="button" class="manual-record-delete" data-record-url="' + escapeHtml(match.url) + '" data-record-date="' + escapeHtml(match.date || "") + '" data-record-opponent="' + escapeHtml(match.opponent || "") + '" data-record-map="' + escapeHtml(match.map || "") + '">삭제</button></div>').join("")
     : '<p class="manual-record-empty">조건에 맞는 수기 전적이 없습니다.</p>';
 }
 
