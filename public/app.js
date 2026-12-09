@@ -516,7 +516,7 @@ function renderProfile(data) {
     }).join("") + '</div></div>'
     : "";
 
-  const profileRows = profile.matches || [];
+  const profileRows = sortMatchesByRegistrationNewest(profile.matches || []);
   const periodRows = selectedMonthRows(profileRows);
   const periodTitle = state.selectedYear && state.selectedMonth
     ? state.selectedYear + TXT.yearSuffix + " " + state.selectedMonth + TXT.monthSuffix + " " + TXT.profileMatches
@@ -802,6 +802,8 @@ async function saveManualRecords(event) {
   if (!opponent) { $("recordEntryStatus").textContent = "상대 이름을 입력해 주세요."; return; }
   if (!sets.length || sets.some((row) => !row.result || !row.map)) { $("recordEntryStatus").textContent = "기록할 세트마다 승자와 맵을 입력해 주세요."; return; }
   const submit = $("recordEntrySave");
+  const pendingRegistrationId = "pending:" + Date.now();
+  const pendingRegisteredAt = new Date().toISOString();
   const pendingRows = sets.map((row, index) => ({
     date,
     opponent,
@@ -816,6 +818,8 @@ async function saveManualRecords(event) {
     eventId: "",
     teamMatch: $("recordTeamMatch").value.trim(),
     setNumber: String(row.setNumber || index + 1),
+    registrationId: pendingRegistrationId,
+    registeredAt: pendingRegisteredAt,
     memo: row.memo || "",
     source: "manual",
     url: "pending:manual:" + Date.now() + ":" + index
@@ -902,10 +906,7 @@ function applyManualRecordDelta(added = [], removed = []) {
   let rows = (profile.matches || []).filter((row) => !removedUrls.has(String(row.url || "")));
   const knownUrls = new Set(rows.map((row) => String(row.url || "")).filter(Boolean));
   const inserted = added.filter((row) => row?.url && !knownUrls.has(String(row.url)));
-  rows = [...rows, ...inserted].sort((a, b) =>
-    String(b.date || "").localeCompare(String(a.date || ""))
-      || Number(a.setNumber || 0) - Number(b.setNumber || 0)
-  );
+  rows = sortMatchesByRegistrationNewest([...rows, ...inserted]);
   profile.matches = rows;
   state.matchupRows = rows;
   changeSummary(profile.total, inserted, 1);
@@ -929,6 +930,55 @@ function applyManualRecordDelta(added = [], removed = []) {
     }
   }
   render(state.data);
+}
+
+function sortMatchesByRegistrationNewest(rows) {
+  const groups = [];
+  const explicitGroups = new Map();
+  const groupSet = new Set();
+  const legacyKey = (row) => [row.date, row.opponent, row.format, row.eventType, row.eventDetail, row.teamMatch]
+    .map((value) => String(value || "").trim().toLowerCase()).join("|");
+  for (const [index, row] of rows.entries()) {
+    const isManual = row?.source === "manual";
+    const registrationId = String(row?.registrationId || "");
+    let group = registrationId ? explicitGroups.get(registrationId) : null;
+    let isNewGroup = false;
+    if (!group && isManual && !registrationId) {
+      const key = legacyKey(row);
+      const previous = groups[groups.length - 1];
+      const previousSet = Number(previous?.rows.at(-1)?.setNumber || 0);
+      const currentSet = Number(row?.setNumber || 0);
+      if (previous?.legacyKey === key && currentSet > previousSet) group = previous;
+      if (!group) {
+        group = { legacyKey: key, rows: [], index, date: String(row?.date || ""), isManual: true };
+        isNewGroup = true;
+      }
+    }
+    if (!group) {
+      group = { rows: [], index, date: String(row?.date || ""), isManual };
+      if (registrationId) explicitGroups.set(registrationId, group);
+      isNewGroup = true;
+    }
+    group.rows.push(row);
+    group.index = index;
+    if (isNewGroup || !groupSet.has(group)) {
+      groups.push(group);
+      groupSet.add(group);
+    }
+  }
+  groups.sort((a, b) => {
+    const byDate = b.date.localeCompare(a.date);
+    if (byDate) return byDate;
+    const aTime = Date.parse(a.rows[0]?.registeredAt || "") || 0;
+    const bTime = Date.parse(b.rows[0]?.registeredAt || "") || 0;
+    if (aTime && bTime && aTime !== bTime) return bTime - aTime;
+    if (aTime !== bTime) return bTime ? 1 : -1;
+    if (a.isManual !== b.isManual) return a.isManual ? -1 : 1;
+    return b.index - a.index;
+  });
+  return groups.flatMap((group) => group.rows.sort((a, b) =>
+    Number(a?.setNumber || 0) - Number(b?.setNumber || 0)
+  ));
 }
 
 async function deleteManualRecord(button) {
