@@ -1,4 +1,6 @@
 import {applyScreenshotCorrection,applyAdballoonCorrection20261113} from './correction-20261025.mjs';
+import {applyVodScreenshotCorrection} from './correction-20261031.mjs';
+import {applyNovemberScreenshotCorrection} from './correction-20261108.mjs';
 import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {applyMission,accountingView} from './mission-accounting.mjs';
