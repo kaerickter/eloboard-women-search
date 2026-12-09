@@ -2439,19 +2439,25 @@ async function saveIakkangRecordState(state, database = tierAdmin.pool) {
 
 function iakkangProfileFromState(state) {
   if (!state?.matches?.length) return null;
-  const total = cloneRecord(IAKKANG_BASELINE.total);
+  const total = { games: 0, wins: 0, losses: 0 };
   const women = cloneRecord(IAKKANG_BASELINE.women);
   const mixed = cloneRecord(IAKKANG_BASELINE.mixed);
   const raceTotals = { women: {}, mixed: {}, combined: {} };
   for (const division of ["women", "mixed"]) {
     for (const race of ["T", "Z", "P"]) raceTotals[division][race] = cloneRecord(IAKKANG_BASELINE.raceTotals[division][race]);
   }
-  // 최초 저장본은 기준 수치에 포함되어 있으므로 시트·수기 추가분만 합산합니다.
+  // 전체 전적은 현재 프로필에 표시할 경기 행에서 직접 계산해 보관본과 합계 기준이 어긋나지 않게 합니다.
+  const matches = mergeProfileRows(state.matches).map(inferIakkangEventMetadata);
+  for (const row of matches) {
+    const result = row.result === "승" ? 1 : row.result === "패" ? -1 : Number(row.elo) || 0;
+    if (result) addRecord(total, result);
+  }
+  // 종족·여성/혼성 세부 통계는 기존 기준 수치를 유지하고 이후 시트·수기 추가분만 합산합니다.
   for (const row of state.matches.filter((item) => item.source === "sheet" || item.source === "manual")) {
     const division = "women";
     const race = ["T", "Z", "P"].includes(String(row.opponentRace || "").toUpperCase()) ? String(row.opponentRace).toUpperCase() : "";
     const elo = Number(row.elo) || (row.result === "승" ? 1 : row.result === "패" ? -1 : 0);
-    addRecord(total, elo); addRecord(women, elo);
+    addRecord(women, elo);
     if (race) addRecord(raceTotals[division][race], elo);
   }
   for (const race of ["T", "Z", "P"]) {
@@ -2463,7 +2469,6 @@ function iakkangProfileFromState(state) {
       losses: womenRace.losses + mixedRace.losses
     };
   }
-  const matches = mergeProfileRows(state.matches).map(inferIakkangEventMetadata);
   return {
     wrId: IAKKANG_API_ID,
     name: "이아깽",
