@@ -2199,6 +2199,7 @@ function iakkangManualDuplicateKey(row) {
     String(row?.format || "").trim().toLowerCase(), eventType,
     String(row?.eventDetail || "").trim().toLowerCase(),
     String(row?.teamMatch || "").trim().toLowerCase(),
+    String(row?.memo || "").trim().replace(/\s+/g, " ").toLowerCase(),
     String(row?.format || "").trim() === "단판" ? "1" : String(row?.setNumber || "")
   ].join("|");
 }
@@ -5423,7 +5424,7 @@ const server = http.createServer(async (req, res) => {
           `, [
             row.date, row.eventType, row.opponent, opponentTier || null, row.opponentRace || null, row.map,
             row.result, row.memo || null,
-            [row.eventDetail, row.teamMatch, row.format + (row.setNumber ? " " + row.setNumber + "세트" : ""), "전적검색 수기 등록"].filter(Boolean).join(" · "),
+            [row.eventDetail, row.teamMatch, row.format === "단판" ? "단판" : row.format + (row.setNumber ? " " + row.setNumber + "세트" : ""), "전적검색 수기 등록"].filter(Boolean).join(" · "),
             "record-search-manual", nextSourceRow++, row.url
           ]);
         }
@@ -5554,21 +5555,6 @@ const server = http.createServer(async (req, res) => {
     const since = Number(url.searchParams.get("since") || 0);
     if (!entry || entry.cacheTime <= since) return send(res, 204, "");
     return sendRecordJson(res, JSON.stringify({ profileRevision: entry.cacheTime, profile: entry.profile }));
-  }
-  if (url.pathname === "/api/iakkang-records" && req.method === "GET") {
-    try {
-      const profile = await loadStoredIakkangProfile();
-      if (!profile || !Array.isArray(profile.matches) || !profile.matches.length) {
-        return send(res, 404, JSON.stringify({ error: "사이트에 저장된 이아깽 전적이 없습니다." }), "application/json; charset=utf-8");
-      }
-      return sendRecordJson(res, JSON.stringify({
-        source: "elo-kitten-iakkang-records",
-        updatedAt: profile.importedRecordStatus?.sheetImportedAt || profile.importedRecordStatus?.ssuImportedAt || "",
-        profile: { wrId: profile.wrId, name: profile.name, matches: profile.matches }
-      }));
-    } catch (error) {
-      return send(res, 500, JSON.stringify({ error: error.message || "사이트 전적을 읽지 못했습니다." }), "application/json; charset=utf-8");
-    }
   }
   if (url.pathname === "/api/data") {
     try {
