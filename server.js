@@ -2190,6 +2190,23 @@ function iakkangManualDuplicateKey(row) {
   ].join("|");
 }
 
+function inferIakkangEventMetadata(row) {
+  const memo = String(row?.memo || "").trim();
+  if (!memo) return row;
+  const categories = ["대학대전", "대학리그", "미니대전", "프로리그", "팀리그", "개인리그", "스폰", "CK", "대회"];
+  const segments = memo.split(/[·|]/).map((part) => part.trim()).filter(Boolean);
+  const eventType = row.eventType || categories.find((category) =>
+    segments.some((part) => part.toLowerCase().includes(category.toLowerCase()))
+  ) || "";
+  let teamMatch = row.teamMatch || "";
+  if (!teamMatch) {
+    const matchup = segments.find((part) => /\bvs\b/i.test(part));
+    if (matchup) teamMatch = matchup.replace(/\s*[-–—]?\s*\d{4}-\d{2}-\d{2}.*$/, "").trim();
+  }
+  if (eventType === row.eventType && teamMatch === row.teamMatch) return row;
+  return { ...row, ...(eventType ? { eventType } : {}), ...(teamMatch ? { teamMatch } : {}) };
+}
+
 function mergeIakkangManualRecords(profile, state) {
   const manualRows = (state?.matches || []).filter((row) => row.source === "manual");
   if (!manualRows.length) return profile;
@@ -2424,7 +2441,7 @@ function iakkangProfileFromState(state) {
       losses: womenRace.losses + mixedRace.losses
     };
   }
-  const matches = mergeProfileRows(state.matches);
+  const matches = mergeProfileRows(state.matches).map(inferIakkangEventMetadata);
   return {
     wrId: IAKKANG_API_ID,
     name: "이아깽",
