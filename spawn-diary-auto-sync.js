@@ -218,13 +218,19 @@ async function initializeSpawnDiaryAutoSyncSchema(pool) {
   );
 }
 
-async function syncSpawnDiaryFromProfile({ pool, profile, roster, playerName = AUTO_PLAYER_NAME }) {
+async function syncSpawnDiaryFromProfile({ pool, profile, roster, playerName = AUTO_PLAYER_NAME, backfillDate = "" }) {
   if (!pool) return { enabled: false, error: "스폰일지 저장소가 연결되지 않았습니다." };
   const matches = Array.isArray(profile?.matches) ? profile.matches : [];
   const playerKey = compactName(playerName);
-  const autoMatchWindow = recentAutoMatchWindow();
+  const requestedBackfillDate = /^\d{4}-\d{2}-\d{2}$/.test(String(backfillDate)) ? String(backfillDate) : "";
+  const backfillMarker = requestedBackfillDate ? `iakkang-backfill:${requestedBackfillDate}` : "";
+  const autoMatchWindow = requestedBackfillDate
+    ? { from: requestedBackfillDate, to: requestedBackfillDate }
+    : recentAutoMatchWindow();
   const uniqueCandidates = selectAutoSyncCandidates({
-    matches,
+    matches: requestedBackfillDate
+      ? matches.filter((match) => clean(match?.date, 10) === requestedBackfillDate)
+      : matches,
     roster,
     playerName,
     autoMatchWindow,
@@ -235,30 +241,41 @@ async function syncSpawnDiaryFromProfile({ pool, profile, roster, playerName = A
     client = await pool.connect();
     await client.query("BEGIN");
     await client.query("SELECT pg_advisory_xact_lock($1)", [AUTO_SYNC_LOCK_ID]);
-    await client.query(`
-      DELETE FROM spawn_diary_auto_seen
-      WHERE player_key = $1
-        AND imported_entry_id IS NULL
-        AND (
-          match_date BETWEEN $2 AND $3
-          OR source_key = ANY($4::text[])
-        )
-    `, [
-      playerKey,
-      autoMatchWindow.from,
-      autoMatchWindow.to,
-      uniqueCandidates.map((candidate) => candidate.sourceKey),
-    ]);
-    await client.query(`
-      DELETE FROM spawn_diary_auto_seen AS seen
-      WHERE seen.player_key = $1
-        AND seen.imported_entry_id IS NOT NULL
-        AND NOT EXISTS (
-          SELECT 1
-          FROM spawn_diary_entries AS entry
-          WHERE entry.id = seen.imported_entry_id
-        )
-    `, [playerKey]);
+    if (backfillMarker) {
+      const completed = await client.query(
+        "SELECT 1 FROM spawn_diary_auto_seen WHERE source_key = $1 AND player_key = $2",
+        [backfillMarker, playerKey]
+      );
+      if (completed.rowCount) {
+        await client.query("COMMIT");
+        return { enabled: true, alreadyCompleted: true, checked: 0, imported: 0, duplicates: 0, baselineSkipped: 0 };
+      }
+    } else {
+      await client.query(`
+        DELETE FROM spawn_diary_auto_seen
+        WHERE player_key = $1
+          AND imported_entry_id IS NULL
+          AND (
+            match_date BETWEEN $2 AND $3
+            OR source_key = ANY($4::text[])
+          )
+      `, [
+        playerKey,
+        autoMatchWindow.from,
+        autoMatchWindow.to,
+        uniqueCandidates.map((candidate) => candidate.sourceKey),
+      ]);
+      await client.query(`
+        DELETE FROM spawn_diary_auto_seen AS seen
+        WHERE seen.player_key = $1
+          AND seen.imported_entry_id IS NOT NULL
+          AND NOT EXISTS (
+            SELECT 1
+            FROM spawn_diary_entries AS entry
+            WHERE entry.id = seen.imported_entry_id
+          )
+      `, [playerKey]);
+    }
     const seenCountResult = await client.query(
       "SELECT COUNT(*)::int AS count FROM spawn_diary_auto_seen WHERE player_key = $1",
       [playerKey]
@@ -298,6 +315,13 @@ async function syncSpawnDiaryFromProfile({ pool, profile, roster, playerName = A
     }
 
     if (!pendingCandidates.length) {
+      if (backfillMarker) {
+        await client.query(`
+          INSERT INTO spawn_diary_auto_seen (source_key, player_key, match_date)
+          VALUES ($1, $2, $3)
+          ON CONFLICT (source_key) DO NOTHING
+        `, [backfillMarker, playerKey, requestedBackfillDate]);
+      }
       await client.query("COMMIT");
       return {
         enabled: true,
@@ -369,7 +393,7 @@ async function syncSpawnDiaryFromProfile({ pool, profile, roster, playerName = A
         duplicates += 1;
         continue;
       }
-      if (initializing && (!latestExistingDate || candidate.matchDate < latestExistingDate)) {
+      if (!backfillMarker && initializing && (!latestExistingDate || candidate.matchDate < latestExistingDate)) {
         baselineSkipped += 1;
         continue;
       }
@@ -406,6 +430,14 @@ async function syncSpawnDiaryFromProfile({ pool, profile, roster, playerName = A
         "UPDATE spawn_diary_auto_seen SET imported_entry_id = $1 WHERE source_key = $2",
         [diaryInsert.rows[0].id, candidate.sourceKey]
       );
+    }
+
+    if (backfillMarker) {
+      await client.query(`
+        INSERT INTO spawn_diary_auto_seen (source_key, player_key, match_date)
+        VALUES ($1, $2, $3)
+        ON CONFLICT (source_key) DO NOTHING
+      `, [backfillMarker, playerKey, requestedBackfillDate]);
     }
 
     await client.query("COMMIT");

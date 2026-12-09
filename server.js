@@ -816,24 +816,7 @@ function diaryRaceLabel(value) {
   if (normalized === "Z" || normalized.includes("저그")) return "저그";
   return "";
 }
-function diaryDuplicateSignature(entry) {
-  const rawDate = entry?.match_date ?? entry?.matchDate;
-  const date = rawDate instanceof Date ? rawDate.toISOString().slice(0, 10) : String(rawDate || "").slice(0, 10);
-  const opponent = normalizeName(String(entry?.opponent || "").replace(/\s*\([TPZ]\)\s*$/i, ""))
-    .replace(/[^0-9a-z가-힣]/gi, "");
-  const map = String(entry?.map_name ?? entry?.mapName ?? "").trim().toLocaleLowerCase("ko");
-  return [date, opponent, map, String(entry?.result || "").trim()].join("|");
-}
-function hideAutoDiaryDuplicates(entries) {
-  const rows = Array.isArray(entries) ? entries : [];
-  const manualSignatures = new Set(rows
-    .filter((entry) => entry.source_sheet_id !== "eloboard-auto")
-    .map(diaryDuplicateSignature));
-  return rows.filter((entry) =>
-    entry.source_sheet_id !== "eloboard-auto" || !manualSignatures.has(diaryDuplicateSignature(entry))
-  );
-}
-async function maybeSyncSpawnDiary(query, profile) {
+async function maybeSyncSpawnDiary(query, profile, backfillDate = "") {
   if (autoDiaryPlayerKey(query) !== autoDiaryPlayerKey(AUTO_PLAYER_NAME) || !profile) return null;
   try {
     let roster = [];
@@ -846,7 +829,8 @@ async function maybeSyncSpawnDiary(query, profile) {
       pool: tierAdmin.pool,
       profile,
       roster,
-      playerName: AUTO_PLAYER_NAME
+      playerName: AUTO_PLAYER_NAME,
+      backfillDate
     });
   } catch (error) {
     console.error("Spawn diary auto-sync failed:", error.message);
@@ -869,11 +853,11 @@ async function ensureSpawnDiaryStorage() {
   }
   return spawnDiarySchemaPromise;
 }
-async function syncSpawnDiaryNow(query, profile) {
+async function syncSpawnDiaryNow(query, profile, backfillDate = "") {
   if (autoDiaryPlayerKey(query) !== autoDiaryPlayerKey(AUTO_PLAYER_NAME) || !profile) return null;
   try {
     await ensureSpawnDiaryStorage();
-    return await maybeSyncSpawnDiary(query, profile);
+    return await maybeSyncSpawnDiary(query, profile, backfillDate);
   } catch (error) {
     console.error("Spawn diary immediate auto-sync failed:", error.message);
     return {
@@ -4572,6 +4556,12 @@ const server = http.createServer(async (req, res) => {
     }
     try {
       await ensureSpawnDiaryStorage();
+      // 저장된 이아깽 12월 2일 전적 중 스폰일지 누락분만 1회 보충합니다.
+      // 완료 표식으로 재실행·중복 등록을 막고 ELOBoard를 다시 요청하지 않습니다.
+      const storedIakkangProfile = await loadStoredIakkangProfile();
+      if (storedIakkangProfile) {
+        await syncSpawnDiaryNow(AUTO_PLAYER_NAME, storedIakkangProfile, "2026-12-02");
+      }
       const result = await tierAdmin.pool.query(`
         SELECT id, match_date, game_format, opponent, tier, opponent_race,
           map_name, result, opponent_build, my_build, feedback, reflection,
@@ -4593,14 +4583,13 @@ const server = http.createServer(async (req, res) => {
           id DESC
       `);
       const rosterTiers = diaryRosterTierMap();
-      const visibleEntries = hideAutoDiaryDuplicates(result.rows);
       return sendRecordJson(res, JSON.stringify({
-        entries: visibleEntries.map((entry) => ({
+        entries: result.rows.map((entry) => ({
           ...entry,
           tier: diaryTierLabel(entry.tier) || diaryRosterTier(entry.opponent, rosterTiers) || "미정",
           opponent_race: diaryRaceLabel(entry.opponent_race)
         })),
-        total: visibleEntries.length,
+        total: result.rowCount,
         updatedAt: new Date().toISOString()
       }));
     } catch (error) {
@@ -5598,8 +5587,7 @@ const server = http.createServer(async (req, res) => {
         if (!profile) {
           return send(res, 503, JSON.stringify({ error: "서버에 저장된 이아깽 전적을 찾지 못했습니다." }), "application/json; charset=utf-8");
         }
-        // 이름 검색·초기 진입·새로고침 모두 로컬 저장본만 반환합니다.
-        // 수기등록은 저장 API가 스폰일지에 직접 기록하므로 전체 동기화를 다시 돌리지 않습니다.
+        // 이름 검색·초기 진입·새로고침은 로컬 저장본만 사용합니다.
         const savedAt = profile.updatedAt || new Date().toISOString();
         return sendRecordJson(res, JSON.stringify({
           source: "server-record-database",
