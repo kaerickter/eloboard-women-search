@@ -188,6 +188,8 @@ function newestMatchFirst(a, b) {
   const bDate = text(b?.match_date).slice(0, 10) || "0000-00-00";
   const dateOrder = bDate.localeCompare(aDate);
   if (dateOrder) return dateOrder;
+  if (a?.source_sheet_id === "record-search-manual" && b?.source_sheet_id === "eloboard-auto") return -1;
+  if (b?.source_sheet_id === "record-search-manual" && a?.source_sheet_id === "eloboard-auto") return 1;
   const aPosition = a?.source_position === null || a?.source_position === undefined
     ? Number.MAX_SAFE_INTEGER
     : Number(a.source_position);
