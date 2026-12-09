@@ -5028,6 +5028,21 @@ const server = http.createServer(async (req, res) => {
     if (!entry || entry.cacheTime <= since) return send(res, 204, "");
     return sendRecordJson(res, JSON.stringify({ profileRevision: entry.cacheTime, profile: entry.profile }));
   }
+  if (url.pathname === "/api/iakkang-records" && req.method === "GET") {
+    try {
+      const profile = await loadStoredIakkangProfile();
+      if (!profile || !Array.isArray(profile.matches) || !profile.matches.length) {
+        return send(res, 404, JSON.stringify({ error: "사이트에 저장된 이아깽 전적이 없습니다." }), "application/json; charset=utf-8");
+      }
+      return sendRecordJson(res, JSON.stringify({
+        source: "elo-kitten-iakkang-records",
+        updatedAt: profile.importedRecordStatus?.sheetImportedAt || profile.importedRecordStatus?.ssuImportedAt || "",
+        profile: { wrId: profile.wrId, name: profile.name, matches: profile.matches }
+      }));
+    } catch (error) {
+      return send(res, 500, JSON.stringify({ error: error.message || "사이트 전적을 읽지 못했습니다." }), "application/json; charset=utf-8");
+    }
+  }
   if (url.pathname === "/api/data") {
     try {
       const force = url.searchParams.get("refresh") === "1";
