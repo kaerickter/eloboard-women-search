@@ -1,6 +1,7 @@
 import {applyScreenshotCorrection,applyAdballoonCorrection20261113} from './correction-20261025.mjs';
 import {applyVodScreenshotCorrection} from './correction-20261031.mjs';
 import {applyNovemberScreenshotCorrection} from './correction-20261108.mjs';
+import {applyDecember10ScreenshotCorrection} from './correction-20261210.mjs';
 import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {applyMission,accountingView} from './mission-accounting.mjs';
@@ -30,6 +31,7 @@ export class Store {
     await applyScreenshotCorrection(this.pool);
     await applyVodScreenshotCorrection(this.pool);
     await applyNovemberScreenshotCorrection(this.pool);
+    await applyDecember10ScreenshotCorrection(this.pool);
     try { await initRecordBot(this.pool); }
     catch (error) { this.recordBotError = error.message; console.error('전적 자동답변 저장소 준비 실패:', error); }
     await applyAdballoonCorrection20261113(this.pool);
