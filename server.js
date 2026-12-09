@@ -4568,7 +4568,7 @@ const server = http.createServer(async (req, res) => {
           END DESC NULLS LAST,
           CASE WHEN source_sheet_id = 'record-search-manual' THEN
             COALESCE(NULLIF(substring(keywords FROM '([0-9]+)세트'), '')::int, 1)
-          END ASC NULLS LAST,
+          END DESC NULLS LAST,
           CASE WHEN source_sheet_id IS DISTINCT FROM 'eloboard-auto'
             AND source_sheet_id IS DISTINCT FROM 'record-search-manual' THEN source_row END DESC NULLS LAST,
           id DESC
