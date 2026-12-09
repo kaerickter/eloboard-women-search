@@ -2139,24 +2139,6 @@ function mergeProfileRows(...rowGroups) {
 
 // 이아깽은 ELOBoard 차단 기간에도 수술대의 최초 저장본과 관리 시트의 새 행만 사용합니다.
 // 저장은 한 줄(JSON)이라 경기 수가 늘어도 DB 연결/조회 횟수는 매우 작습니다.
-const IAKKANG_BASELINE = {
-  total: { games: 1657, wins: 890, losses: 767 },
-  women: { games: 1590, wins: 858, losses: 732 },
-  mixed: { games: 67, wins: 32, losses: 35 },
-  raceTotals: {
-    women: {
-      Z: { games: 868, wins: 465, losses: 403 },
-      P: { games: 685, wins: 373, losses: 312 },
-      T: { games: 37, wins: 20, losses: 17 }
-    },
-    mixed: {
-      Z: { games: 1, wins: 1, losses: 0 },
-      P: { games: 64, wins: 31, losses: 33 },
-      T: { games: 2, wins: 0, losses: 2 }
-    }
-  }
-};
-
 function recordRate(record) {
   const games = Number(record?.games || 0);
   const wins = Number(record?.wins || 0);
@@ -2440,34 +2422,25 @@ async function saveIakkangRecordState(state, database = tierAdmin.pool) {
 function iakkangProfileFromState(state) {
   if (!state?.matches?.length) return null;
   const total = { games: 0, wins: 0, losses: 0 };
-  const women = cloneRecord(IAKKANG_BASELINE.women);
-  const mixed = cloneRecord(IAKKANG_BASELINE.mixed);
-  const raceTotals = { women: {}, mixed: {}, combined: {} };
-  for (const division of ["women", "mixed"]) {
-    for (const race of ["T", "Z", "P"]) raceTotals[division][race] = cloneRecord(IAKKANG_BASELINE.raceTotals[division][race]);
-  }
-  // 전체 전적은 현재 프로필에 표시할 경기 행에서 직접 계산해 보관본과 합계 기준이 어긋나지 않게 합니다.
-  const matches = mergeProfileRows(state.matches).map(inferIakkangEventMetadata);
+  const raceTotals = { combined: {}, unclassified: { games: 0, wins: 0, losses: 0 } };
+  for (const race of ["T", "Z", "P"]) raceTotals.combined[race] = { games: 0, wins: 0, losses: 0 };
+  // 기존 여성/혼성 기준 숫자는 보관 경기행과 범위가 달라 사용하지 않습니다.
+  // 전체·종족별 통계는 중복 제거된 동일 경기행에서 함께 계산합니다.
+  const knownOpponentRaces = new Map([["효짱", "P"], ["귀요민정", "Z"]]);
+  const matches = mergeProfileRows(state.matches).map((row) => {
+    const race = String(row.opponentRace || "").toUpperCase();
+    const inferredRace = knownOpponentRaces.get(normalizeName(row.opponent));
+    return inferIakkangEventMetadata({
+      ...row,
+      opponentRace: ["T", "Z", "P"].includes(race) ? race : (inferredRace || race)
+    });
+  });
   for (const row of matches) {
     const result = row.result === "승" ? 1 : row.result === "패" ? -1 : Number(row.elo) || 0;
-    if (result) addRecord(total, result);
-  }
-  // 종족·여성/혼성 세부 통계는 기존 기준 수치를 유지하고 이후 시트·수기 추가분만 합산합니다.
-  for (const row of state.matches.filter((item) => item.source === "sheet" || item.source === "manual")) {
-    const division = "women";
+    if (!result) continue;
+    addRecord(total, result);
     const race = ["T", "Z", "P"].includes(String(row.opponentRace || "").toUpperCase()) ? String(row.opponentRace).toUpperCase() : "";
-    const elo = Number(row.elo) || (row.result === "승" ? 1 : row.result === "패" ? -1 : 0);
-    addRecord(women, elo);
-    if (race) addRecord(raceTotals[division][race], elo);
-  }
-  for (const race of ["T", "Z", "P"]) {
-    const womenRace = raceTotals.women[race];
-    const mixedRace = raceTotals.mixed[race];
-    raceTotals.combined[race] = {
-      games: womenRace.games + mixedRace.games,
-      wins: womenRace.wins + mixedRace.wins,
-      losses: womenRace.losses + mixedRace.losses
-    };
+    addRecord(race ? raceTotals.combined[race] : raceTotals.unclassified, result);
   }
   return {
     wrId: IAKKANG_API_ID,
@@ -2478,8 +2451,11 @@ function iakkangProfileFromState(state) {
     broadcastId: "2ahgo1203",
     broadcastUrl: "https://play.sooplive.co.kr/2ahgo1203",
     info: { source: "서버 저장 전적 + 전적등록 수기 추가" },
-    total: recordRate(total), women: recordRate(women), mixed: recordRate(mixed),
-    raceTotals: Object.fromEntries(Object.entries(raceTotals).map(([key, value]) => [key, Object.fromEntries(Object.entries(value).map(([race, record]) => [race, recordRate(record)]))])),
+    total: recordRate(total),
+    raceTotals: {
+      combined: Object.fromEntries(Object.entries(raceTotals.combined).map(([race, record]) => [race, recordRate(record)])),
+      unclassified: recordRate(raceTotals.unclassified)
+    },
     recent30: inferRecent30(matches),
     mostMatches: [],
     matches,
