@@ -386,6 +386,8 @@ function recentRows(rows, days) {
 
 function renderRaceRates(data) {
   const rows = getProfileRows(data);
+  const totalGames = Number(data?.profile?.total?.games || 0);
+  const hasCompleteRows = totalGames > 0 && rows.length >= totalGames && !data?.profile?.periodPartial;
   const yearPrefix = state.selectedYear ? state.selectedYear + "-" : "";
   const monthPrefix = state.selectedYear && state.selectedMonth
     ? state.selectedYear + "-" + state.selectedMonth
@@ -402,12 +404,18 @@ function renderRaceRates(data) {
       : null;
     const officialOverall = parsedOverall && Number(parsedOverall.games) > 0 ? parsedOverall : null;
     const values = {
-      Overall: officialOverall || periodStats(raceRows),
+      Overall: officialOverall || (hasCompleteRows ? periodStats(raceRows) : null),
       Year: periodStats(yearRows),
       Month: periodStats(monthRows)
     };
     for (const [period, stats] of Object.entries(values)) {
       const element = $("race" + period + race);
+      if (!stats) {
+        element.textContent = "전체 전적 확인 불가";
+        element.title = "전체 경기 목록이 완전하게 수집되지 않았습니다.";
+        element.dataset.empty = "true";
+        continue;
+      }
       element.innerHTML = '<span class="race-stat-games">' + stats.games + '전</span>' +
         '<span class="race-stat-wins">' + stats.wins + '승</span>' +
         '<span class="race-stat-losses">' + stats.losses + '패</span>' +
@@ -415,6 +423,37 @@ function renderRaceRates(data) {
       element.title = stats.games + "전 " + stats.wins + "승 " + stats.losses + "패";
       element.dataset.empty = stats.games ? "false" : "true";
     }
+  }
+  const unclassifiedRows = rows.filter((row) => !["T", "Z", "P"].includes(String(row.opponentRace || "").toUpperCase()));
+  const unclassifiedYearRows = yearPrefix ? unclassifiedRows.filter((row) => String(row.date || "").startsWith(yearPrefix)) : [];
+  const unclassifiedMonthRows = monthPrefix ? unclassifiedRows.filter((row) => String(row.date || "").startsWith(monthPrefix)) : [];
+  const unclassifiedOverall = data?.profile?.raceTotals?.unclassified;
+  const unclassifiedValues = {
+    Overall: unclassifiedOverall && Number(unclassifiedOverall.games) > 0
+      ? unclassifiedOverall
+      : (hasCompleteRows ? periodStats(unclassifiedRows) : null),
+    Year: periodStats(unclassifiedYearRows),
+    Month: periodStats(unclassifiedMonthRows)
+  };
+  for (const [period, stats] of Object.entries(unclassifiedValues)) {
+    const element = $("race" + period + "Unknown");
+    if (!element) continue;
+    if (!stats) {
+      element.textContent = "전체 전적 확인 불가";
+      element.title = "전체 경기 목록이 완전하게 수집되지 않았습니다.";
+      element.dataset.empty = "true";
+      continue;
+    }
+    element.innerHTML = '<span class="race-stat-games">' + stats.games + '전</span>' +
+      '<span class="race-stat-wins">' + stats.wins + '승</span>' +
+      '<span class="race-stat-losses">' + stats.losses + '패</span>' +
+      '<span class="race-stat-rate">' + stats.rate + '%</span>';
+    element.title = stats.games + "전 " + stats.wins + "승 " + stats.losses + "패";
+    element.dataset.empty = stats.games ? "false" : "true";
+  }
+  const unknownRow = $("raceOverallUnknown")?.closest?.(".race-rate-row");
+  if (unknownRow) {
+    unknownRow.hidden = !Object.values(unclassifiedValues).some((stats) => Number(stats?.games || 0) > 0);
   }
 }
 
@@ -501,8 +540,8 @@ function renderProfile(data) {
   const profileSummaryClass = "profile-summary-row";
   const cards = [
     !isIakkang && profile.total ? [TXT.total, profile.total.games + TXT.gameWord, profile.total.wins + TXT.win + " " + profile.total.losses + TXT.loss + " \u00b7 " + profile.total.rate + "%"] : null,
-    profile.women ? [TXT.women, profile.women.games + TXT.gameWord, profile.women.wins + TXT.win + " " + profile.women.losses + TXT.loss + " \u00b7 " + profile.women.rate + "%"] : null,
-    profile.mixed ? [TXT.mixed, profile.mixed.games + TXT.gameWord, profile.mixed.wins + TXT.win + " " + profile.mixed.losses + TXT.loss + " \u00b7 " + profile.mixed.rate + "%"] : null,
+    !isIakkang && profile.women ? [TXT.women, profile.women.games + TXT.gameWord, profile.women.wins + TXT.win + " " + profile.women.losses + TXT.loss + " \u00b7 " + profile.women.rate + "%"] : null,
+    !isIakkang && profile.mixed ? [TXT.mixed, profile.mixed.games + TXT.gameWord, profile.mixed.wins + TXT.win + " " + profile.mixed.losses + TXT.loss + " \u00b7 " + profile.mixed.rate + "%"] : null,
     !isIakkang && profile.recent30 ? [TXT.recent30, profile.recent30.games + TXT.gameWord, profile.recent30.wins + TXT.win + " " + profile.recent30.losses + TXT.loss] : null
   ].filter(Boolean);
 
@@ -929,6 +968,11 @@ function applyManualRecordDelta(added = [], removed = []) {
       const raceRows = (items) => items.filter((row) => String(row.opponentRace || "").toUpperCase() === race);
       changeSummary(raceTotals[race], raceRows(inserted), 1);
       changeSummary(raceTotals[race], raceRows(removed), -1);
+    }
+    if (raceTotals.unclassified) {
+      const unknownRows = (items) => items.filter((row) => !["T", "Z", "P"].includes(String(row.opponentRace || "").toUpperCase()));
+      changeSummary(raceTotals.unclassified, unknownRows(inserted), 1);
+      changeSummary(raceTotals.unclassified, unknownRows(removed), -1);
     }
   }
   render(state.data);
