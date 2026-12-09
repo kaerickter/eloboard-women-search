@@ -796,6 +796,19 @@ function diaryTierLabel(value) {
   const label = base.endsWith("티어") ? base : base + "티어";
   return label + (hasPromotion ? " 승급불" : "");
 }
+function diaryPlayerKey(name) {
+  return normalizePlayerName(String(name || "").replace(/\s*\([tzp]\)\s*$/i, "")).replace(/[\u200b-\u200d\ufeff]/g, "");
+}
+function diaryRosterTierMap() {
+  return new Map(tierAdmin.applyOverrides(tierRosterCache?.players || []).map((item) => [
+    diaryPlayerKey(item.name), diaryTierLabel(item.tier)
+  ]).filter(([name, tier]) => name && tier));
+}
+function diaryRosterTier(name, rosterTiers = diaryRosterTierMap()) {
+  const key = diaryPlayerKey(name);
+  if (!key) return "";
+  return rosterTiers.get(key) || "";
+}
 function diaryRaceLabel(value) {
   const normalized = String(value || "").trim().toUpperCase();
   if (normalized === "T" || normalized.includes("테란")) return "테란";
@@ -4542,13 +4555,21 @@ const server = http.createServer(async (req, res) => {
         ORDER BY
           match_date DESC NULLS LAST,
           CASE WHEN source_sheet_id = 'eloboard-auto' THEN source_position END ASC NULLS LAST,
-          CASE WHEN source_sheet_id IS DISTINCT FROM 'eloboard-auto' THEN source_row END DESC NULLS LAST,
+          CASE WHEN source_sheet_id = 'record-search-manual' THEN
+            source_row - (COALESCE(NULLIF(substring(keywords FROM '([0-9]+)세트'), '')::int, 1) - 1)
+          END DESC NULLS LAST,
+          CASE WHEN source_sheet_id = 'record-search-manual' THEN
+            COALESCE(NULLIF(substring(keywords FROM '([0-9]+)세트'), '')::int, 1)
+          END ASC NULLS LAST,
+          CASE WHEN source_sheet_id IS DISTINCT FROM 'eloboard-auto'
+            AND source_sheet_id IS DISTINCT FROM 'record-search-manual' THEN source_row END DESC NULLS LAST,
           id DESC
       `);
+      const rosterTiers = diaryRosterTierMap();
       return sendRecordJson(res, JSON.stringify({
         entries: result.rows.map((entry) => ({
           ...entry,
-          tier: diaryTierLabel(entry.tier),
+          tier: diaryTierLabel(entry.tier) || diaryRosterTier(entry.opponent, rosterTiers) || "미정",
           opponent_race: diaryRaceLabel(entry.opponent_race)
         })),
         total: result.rowCount,
@@ -5374,17 +5395,33 @@ const server = http.createServer(async (req, res) => {
           ["record-search-manual"]
         );
         let nextSourceRow = Number(sourceRows.rows[0]?.next_row || 1);
+        const registrationId = "manual:iakkang:" + Date.now() + ":" + nextSourceRow;
+        const registeredAt = new Date().toISOString();
+        const normalizedOpponent = diaryPlayerKey(opponent);
+        let opponentTier = diaryRosterTier(opponent);
+        if (!opponentTier) {
+          const priorTier = await client.query(`
+            SELECT tier FROM spawn_diary_entries
+            WHERE regexp_replace(lower(opponent), '\\s+', '', 'g') = $1
+              AND tier IS NOT NULL AND tier <> ''
+            ORDER BY match_date DESC NULLS LAST, id DESC
+            LIMIT 1
+          `, [normalizedOpponent]);
+          opponentTier = diaryTierLabel(priorTier.rows[0]?.tier);
+        }
         for (const row of added) {
+          row.registrationId = registrationId;
+          row.registeredAt = registeredAt;
           row.url = "manual:iakkang:" + encodeURIComponent(iakkangManualDuplicateKey(row));
           await client.query(`
             INSERT INTO spawn_diary_entries (
               match_date, game_format, opponent, tier, opponent_race, map_name,
               result, opponent_build, my_build, feedback, reflection, keywords,
               replay_number, source_sheet_id, source_row, source_url
-            ) VALUES ($1,$2,$3,NULL,$4,$5,$6,NULL,NULL,NULL,$7,$8,NULL,$9,$10,$11)
+            ) VALUES ($1,$2,$3,$4,$5,$6,$7,NULL,NULL,NULL,$8,$9,NULL,$10,$11,$12)
             ON CONFLICT DO NOTHING
           `, [
-            row.date, row.eventType, row.opponent, row.opponentRace || null, row.map,
+            row.date, row.eventType, row.opponent, opponentTier || null, row.opponentRace || null, row.map,
             row.result, row.memo || null,
             [row.eventDetail, row.teamMatch, row.format + (row.setNumber ? " " + row.setNumber + "세트" : ""), "전적검색 수기 등록"].filter(Boolean).join(" · "),
             "record-search-manual", nextSourceRow++, row.url
