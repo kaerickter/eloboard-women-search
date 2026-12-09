@@ -317,7 +317,7 @@ async function syncSpawnDiaryFromProfile({ pool, profile, roster, playerName = A
     `);
     const manualExistingSignatures = new Set(
       existingResult.rows
-        .filter((entry) => !clean(entry.source_url, 1000))
+        .filter((entry) => entry.source_sheet_id !== AUTO_SOURCE_ID)
         .map(duplicateSignature)
     );
     const autoExistingBySourceUrl = new Map(

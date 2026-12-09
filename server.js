@@ -816,6 +816,23 @@ function diaryRaceLabel(value) {
   if (normalized === "Z" || normalized.includes("저그")) return "저그";
   return "";
 }
+function diaryDuplicateSignature(entry) {
+  const rawDate = entry?.match_date ?? entry?.matchDate;
+  const date = rawDate instanceof Date ? rawDate.toISOString().slice(0, 10) : String(rawDate || "").slice(0, 10);
+  const opponent = normalizeName(String(entry?.opponent || "").replace(/\s*\([TPZ]\)\s*$/i, ""))
+    .replace(/[^0-9a-z가-힣]/gi, "");
+  const map = String(entry?.map_name ?? entry?.mapName ?? "").trim().toLocaleLowerCase("ko");
+  return [date, opponent, map, String(entry?.result || "").trim()].join("|");
+}
+function hideAutoDiaryDuplicates(entries) {
+  const rows = Array.isArray(entries) ? entries : [];
+  const manualSignatures = new Set(rows
+    .filter((entry) => entry.source_sheet_id !== "eloboard-auto")
+    .map(diaryDuplicateSignature));
+  return rows.filter((entry) =>
+    entry.source_sheet_id !== "eloboard-auto" || !manualSignatures.has(diaryDuplicateSignature(entry))
+  );
+}
 async function maybeSyncSpawnDiary(query, profile) {
   if (autoDiaryPlayerKey(query) !== autoDiaryPlayerKey(AUTO_PLAYER_NAME) || !profile) return null;
   try {
@@ -4562,25 +4579,28 @@ const server = http.createServer(async (req, res) => {
         FROM spawn_diary_entries
         ORDER BY
           match_date DESC NULLS LAST,
-          CASE WHEN source_sheet_id = 'eloboard-auto' THEN source_position END ASC NULLS LAST,
+          CASE WHEN source_sheet_id = 'record-search-manual' THEN 0
+            WHEN source_sheet_id = 'eloboard-auto' THEN 1 ELSE 2 END ASC,
           CASE WHEN source_sheet_id = 'record-search-manual' THEN
             source_row - (COALESCE(NULLIF(substring(keywords FROM '([0-9]+)세트'), '')::int, 1) - 1)
           END DESC NULLS LAST,
           CASE WHEN source_sheet_id = 'record-search-manual' THEN
             COALESCE(NULLIF(substring(keywords FROM '([0-9]+)세트'), '')::int, 1)
           END DESC NULLS LAST,
+          CASE WHEN source_sheet_id = 'eloboard-auto' THEN source_position END ASC NULLS LAST,
           CASE WHEN source_sheet_id IS DISTINCT FROM 'eloboard-auto'
             AND source_sheet_id IS DISTINCT FROM 'record-search-manual' THEN source_row END DESC NULLS LAST,
           id DESC
       `);
       const rosterTiers = diaryRosterTierMap();
+      const visibleEntries = hideAutoDiaryDuplicates(result.rows);
       return sendRecordJson(res, JSON.stringify({
-        entries: result.rows.map((entry) => ({
+        entries: visibleEntries.map((entry) => ({
           ...entry,
           tier: diaryTierLabel(entry.tier) || diaryRosterTier(entry.opponent, rosterTiers) || "미정",
           opponent_race: diaryRaceLabel(entry.opponent_race)
         })),
-        total: result.rowCount,
+        total: visibleEntries.length,
         updatedAt: new Date().toISOString()
       }));
     } catch (error) {
