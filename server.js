@@ -1337,6 +1337,22 @@ async function fetchPublicRivalById(playerId, opponentId) {
 }
 
 async function loadPlayerRivalRecord(playerId, opponentQuery) {
+  if (String(playerId) === IAKKANG_API_ID) {
+    const profile = await loadStoredIakkangProfile();
+    if (!profile) throw new Error("서버에 저장된 이아깽 전적을 찾지 못했습니다.");
+    const key = normalizePlayerName(opponentQuery);
+    const rows = (profile.matches || []).filter((row) => normalizePlayerName(row.opponent) === key);
+    const cutoff = koreaDateKey(Date.now() - 90 * 24 * 60 * 60 * 1000);
+    const recentRows = rows.filter((row) => String(row.date || "") >= cutoff);
+    return {
+      playerName: profile.name,
+      opponentName: rows[0]?.opponent || opponentQuery,
+      opponentRace: rows[0]?.opponentRace || "",
+      overall: tallyRivalMatches(rows),
+      recent90: tallyRivalMatches(recentRows),
+      recentMatches: recentRows.slice(0, 30).map((row) => ({ map: row.map || "-", result: row.result || (Number(row.elo) > 0 ? "승" : "패"), date: matchupDateText(row.date) }))
+    };
+  }
   const playerName = sharedProfileEntry(playerId)?.profile?.name || "";
   let rivals;
   try {
@@ -1389,6 +1405,13 @@ async function loadApiPlayer(playerId, playerName = "") {
 }
 
 async function loadApiProfile(playerId, force = false, playerName = "") {
+  // 이아깽 전적은 로컬 최초 저장본과 서버 수기 등록만 사용합니다.
+  // 캐시 확인이나 ELOBoard 네트워크 요청보다 먼저 처리합니다.
+  if (String(playerId) === IAKKANG_API_ID) {
+    const localProfile = await loadStoredIakkangProfile();
+    if (!localProfile) throw new Error("서버에 저장된 이아깽 전적을 찾지 못했습니다.");
+    return localProfile;
+  }
   const cacheKey = "api:" + String(playerId);
   const cached = profileCache.get(cacheKey);
   if (!force && cached && Date.now() - cached.cacheTime < CACHE_MS) return cached.profile;
@@ -1673,6 +1696,7 @@ function sharedProfileEntry(playerId) {
 }
 function probePublicProfileIfDue(playerId) {
   const id = String(playerId || "");
+  if (id === IAKKANG_API_ID) return;
   const entry = sharedProfileEntry(id);
   if (!entry?.profile?.total || publicProfileProbePromises.has(id) ||
       Date.now() - Math.max(entry.cacheTime, publicProfileProbeAt.get(id) || 0) < PUBLIC_PROFILE_PROBE_MS) return;
@@ -2409,7 +2433,7 @@ function iakkangProfileFromState(state) {
     image: "https://profile.img.sooplive.co.kr/LOGO/2a/2ahgo1203/2ahgo1203.jpg",
     broadcastId: "2ahgo1203",
     broadcastUrl: "https://play.sooplive.co.kr/2ahgo1203",
-    info: { source: "수술대 최초 저장본 + 구글시트·수기 추가 전적" },
+    info: { source: "서버 저장 전적 + 전적등록 수기 추가" },
     total: recordRate(total), women: recordRate(women), mixed: recordRate(mixed),
     raceTotals: Object.fromEntries(Object.entries(raceTotals).map(([key, value]) => [key, Object.fromEntries(Object.entries(value).map(([race, record]) => [race, recordRate(record)]))])),
     recent30: inferRecent30(matches),
@@ -2421,12 +2445,24 @@ function iakkangProfileFromState(state) {
       sourceGames: state.matches.filter((item) => item.source === "ssustar").length,
       sheetGames: state.matches.filter((item) => item.source === "sheet").length,
       manualGames: state.matches.filter((item) => item.source === "manual").length
-    }
+    },
+    updatedAt: state.updatedAt || "",
+    localOnly: true
   };
 }
 
 async function loadStoredIakkangProfile() {
-  return iakkangProfileFromState(await loadIakkangRecordState());
+  const state = await loadIakkangRecordState() || readBundledIakkangArchive();
+  const profile = iakkangProfileFromState(state);
+  if (profile) {
+    const cacheTime = Date.parse(state.updatedAt || "") || Date.now();
+    profileCache.set("api:" + IAKKANG_API_ID, { cacheTime, profile });
+  }
+  return profile;
+}
+function isIakkangLocalRecordRequest(query, requestedWrId) {
+  return String(requestedWrId || "") === IAKKANG_API_ID ||
+    (Boolean(String(query || "").trim()) && normalizeName(query) === normalizeName(AUTO_PLAYER_NAME));
 }
 async function loadIakkangFallbackProfile() {
   // 전적검색은 ELOBoard의 마지막 정상 수집본만 사용합니다.
@@ -5459,7 +5495,7 @@ const server = http.createServer(async (req, res) => {
     if (!/^\d{1,8}$/.test(playerId)) {
       return send(res, 400, JSON.stringify({ error: "올바른 선수 번호가 필요합니다." }), "application/json; charset=utf-8");
     }
-    probePublicProfileIfDue(playerId);
+    if (playerId !== IAKKANG_API_ID) probePublicProfileIfDue(playerId);
     const entry = sharedProfileEntry(playerId);
     const since = Number(url.searchParams.get("since") || 0);
     if (!entry || entry.cacheTime <= since) return send(res, 204, "");
@@ -5473,6 +5509,31 @@ const server = http.createServer(async (req, res) => {
         return send(res, 400, JSON.stringify({ error: "선수 이름은 40자 이내로 입력해 주세요." }), "application/json; charset=utf-8");
       }
       const requestedWrId = url.searchParams.get("wr_id");
+      if (isIakkangLocalRecordRequest(query, requestedWrId)) {
+        const profile = await loadStoredIakkangProfile();
+        if (!profile) {
+          return send(res, 503, JSON.stringify({ error: "서버에 저장된 이아깽 전적을 찾지 못했습니다." }), "application/json; charset=utf-8");
+        }
+        // 이름 검색·초기 진입·새로고침 모두 로컬 저장본만 반환합니다.
+        // 수기등록은 저장 API가 스폰일지에 직접 기록하므로 전체 동기화를 다시 돌리지 않습니다.
+        const savedAt = profile.updatedAt || new Date().toISOString();
+        return sendRecordJson(res, JSON.stringify({
+          source: "server-record-database",
+          fetchedAt: savedAt,
+          pagesLoaded: 0,
+          requestedPages: 0,
+          siteMaxPages: 0,
+          matches: [],
+          ...summarize([], query || AUTO_PLAYER_NAME),
+          players: [{ name: profile.name, wrId: profile.wrId, url: profile.url, source: "saved-profile" }],
+          profile,
+          profileRevision: Date.parse(savedAt) || 0,
+          profileOnly: true,
+          localOnly: true,
+          autoDiarySync: null,
+          resultState: "found"
+        }));
+      }
       if (url.searchParams.get("profileOnly") === "1" && requestedWrId) {
         if (url.searchParams.get("preview") === "1" &&
             requestedWrId === IAKKANG_API_ID &&
