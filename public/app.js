@@ -338,6 +338,19 @@ function rowResult(row) {
   return Number(row?.elo || 0) > 0 ? TXT.win : Number(row?.elo || 0) < 0 ? TXT.loss : "";
 }
 
+function joinUniqueMatchLabels(values) {
+  const seen = new Set();
+  return values
+    .map((value) => String(value ?? "").trim())
+    .filter((value) => {
+      const key = value.replace(/\s+/g, " ").toLocaleLowerCase();
+      if (!key || seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    })
+    .join(" · ");
+}
+
 function resetMatchupPanel() {
   if (!$('matchupPanel')) return;
   $('matchupPanel').hidden = true;
@@ -563,7 +576,7 @@ function renderProfile(data) {
   const renderMatchRow = (match) => {
     const outcome = rowResult(match);
     const resultClass = outcome === TXT.win ? "result-win" : "result-loss";
-    const event = [match.eventType, match.eventDetail, match.teamMatch, match.memo].filter(Boolean).join(" · ");
+    const event = joinUniqueMatchLabels([match.eventType, match.eventDetail, match.teamMatch, match.memo]);
     const format = [match.format, match.format !== "단판" && match.setNumber ? match.setNumber + "세트" : ""].filter(Boolean).join(" · ");
     return '<div class="profile-match ' + resultClass + '"><span data-label="날짜">' + escapeHtml(match.date) + '</span><strong data-label="상대">' + escapeHtml(match.opponent) + '</strong><span data-label="결과" class="match-result-text">' + escapeHtml(outcome || "미정") + '</span><span data-label="맵">' + escapeHtml(match.map || "미정") + '</span><span data-label="경기종류" class="profile-match-memo">' + escapeHtml(event || "미분류") + '</span><span data-label="경기방식·세트">' + escapeHtml(format || "미정") + '</span></div>';
   };
@@ -654,7 +667,7 @@ function renderOpponentMatchup() {
   $("matchupSummary").innerHTML = '<div class="matchup-opponent-name">' + escapeHtml(opponent) + ' 상대전적</div><div class="matchup-stat-grid">' + card('전체', all) + card('최근 90일', recentStats) + '</div>';
   const rows = matches.map((row) => {
     const result = rowResult(row);
-    const team = [row.eventType, row.eventDetail, row.teamMatch, row.memo].filter(Boolean).join(' · ');
+    const team = joinUniqueMatchLabels([row.eventType, row.eventDetail, row.teamMatch, row.memo]);
     const format = [row.format, row.format !== '단판' && row.setNumber ? row.setNumber + '세트' : ''].filter(Boolean).join(' · ');
     return '<div class="matchup-match ' + (result === TXT.win ? 'result-win' : 'result-loss') + '"><time>' + escapeHtml(row.date) + '</time><b>' + escapeHtml(result || '미정') + '</b><span>' + escapeHtml(row.map || '맵 미정') + '</span><small>' + escapeHtml([team, format].filter(Boolean).join(' · ')) + '</small></div>';
   }).join('');
