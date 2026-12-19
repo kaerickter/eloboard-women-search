@@ -628,23 +628,26 @@ const IAKKANG_TIER_PERIODS = [
   ["베이비", "2023-10-16", "2023-10-30"]
 ];
 
+function detailedScore(wins, losses) {
+  return '<em class="detail-win">' + wins + '승</em> <em class="detail-loss">' + losses + '패</em>';
+}
 function detailedRecordMarkup(profile) {
   const rows = profile.matches || [];
   const categoryLinks = DETAILED_RECORD_CATEGORIES.map(([label, category]) => {
     const group = matchesForDetailedCategory(rows, category);
-    return '<button type="button" data-detail-category="' + category + '">' + escapeHtml(label) + '<span>' + group.length + '전 · ' + group.filter(r=>rowResult(r)===TXT.win).length + '승 ' + group.filter(r=>rowResult(r)===TXT.loss).length + '패</span></button>';
+    return '<button type="button" data-detail-category="' + category + '">' + escapeHtml(label) + '<span>' + group.length + '전 · ' + detailedScore(group.filter(r=>rowResult(r)===TXT.win).length, group.filter(r=>rowResult(r)===TXT.loss).length) + '</span></button>';
   }).join("");
   const universityCards = IAKKANG_UNIVERSITY_PERIODS.map(([name, start, end]) => {
     const selected = detailedSchoolRows(rows,name,start,end);
     const sponsors = rows.filter(row => row.date >= start && (!end || row.date <= end) && stageKey(row)==="sponsored");
-    const sponsorLine = '(스폰 ' + sponsors.length + '전 ' + sponsors.filter(r=>rowResult(r)===TXT.win).length + '승 ' + sponsors.filter(r=>rowResult(r)===TXT.loss).length + '패)';
+    const sponsorLine = '(스폰 ' + sponsors.length + '전 ' + detailedScore(sponsors.filter(r=>rowResult(r)===TXT.win).length, sponsors.filter(r=>rowResult(r)===TXT.loss).length) + ')';
     const wins = selected.filter((row) => rowResult(row) === TXT.win).length;
     const losses = selected.filter((row) => rowResult(row) === TXT.loss).length;
     const decided = wins + losses;
     const rate = decided ? (wins * 100 / decided).toFixed(1) : "0.0";
     const width = decided ? Math.round(wins * 100 / decided) : 0;
     const periodLabel = start.slice(2).replaceAll("-", ".") + "–" + (end ? end.slice(2).replaceAll("-", ".") : "현재");
-    return '<button type="button" class="detailed-university-card" data-detail-university="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>대표 ' + wins + '승 ' + losses + '패 · ' + selected.length + '경기　'+sponsorLine+'</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span><small class="detailed-period-label">' + periodLabel + ' · 대표 경기 보기</small></button>';
+    return '<button type="button" class="detailed-university-card" data-detail-university="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>대표 ' + detailedScore(wins, losses) + ' · ' + selected.length + '경기　'+sponsorLine+'</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span><small class="detailed-period-label">' + periodLabel + ' · 대표 경기 보기</small></button>';
   }).join("");
   const tierCards = IAKKANG_TIER_PERIODS.map(([name, start, end]) => {
     const selected = rows.filter((row) => {
@@ -657,7 +660,7 @@ function detailedRecordMarkup(profile) {
     const rate = decided ? (wins * 100 / decided).toFixed(1) : "0.0";
     const width = decided ? Math.round(wins * 100 / decided) : 0;
     const periodLabel = start.replaceAll("-", ".") + "–" + (end ? end.replaceAll("-", ".") : "현재");
-    return '<button type="button" class="detailed-university-card detailed-tier-card" data-detail-tier="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>' + wins + '승 ' + losses + '패 · ' + selected.length + '경기 · ' + periodLabel + '</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span></button>';
+    return '<button type="button" class="detailed-university-card detailed-tier-card" data-detail-tier="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>' + detailedScore(wins, losses) + ' · ' + selected.length + '경기 · ' + periodLabel + '</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span></button>';
   }).join("");
   return '<section class="detailed-category-section"><h3>무대별 전적</h3><p class="detailed-help">전적등록으로 저장한 경기까지 포함해 항목별로 확인합니다.</p><div class="detailed-category-links">' + categoryLinks + '</div></section>' +
     '<section class="detailed-university-section"><div class="detailed-section-title"><div><h3>소속 대학별 전적</h3><p>알려주신 소속 기간 안의 저장 경기를 집계합니다. 대학 카드를 누르면 경기 목록을 확인할 수 있습니다.</p></div></div><div class="detailed-university-grid">' + universityCards + '</div></section>' +
