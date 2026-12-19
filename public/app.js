@@ -636,13 +636,15 @@ function detailedRecordMarkup(profile) {
   }).join("");
   const universityCards = IAKKANG_UNIVERSITY_PERIODS.map(([name, start, end]) => {
     const selected = detailedSchoolRows(rows,name,start,end);
+    const sponsors = rows.filter(row => row.date >= start && (!end || row.date <= end) && stageKey(row)==="sponsored");
+    const sponsorLine = '(스폰 ' + sponsors.length + '전 ' + sponsors.filter(r=>rowResult(r)===TXT.win).length + '승 ' + sponsors.filter(r=>rowResult(r)===TXT.loss).length + '패)';
     const wins = selected.filter((row) => rowResult(row) === TXT.win).length;
     const losses = selected.filter((row) => rowResult(row) === TXT.loss).length;
     const decided = wins + losses;
     const rate = decided ? (wins * 100 / decided).toFixed(1) : "0.0";
     const width = decided ? Math.round(wins * 100 / decided) : 0;
     const periodLabel = start.slice(2).replaceAll("-", ".") + "–" + (end ? end.slice(2).replaceAll("-", ".") : "현재");
-    return '<button type="button" class="detailed-university-card" data-detail-university="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>' + wins + '승 ' + losses + '패 · ' + selected.length + '경기</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span><small class="detailed-period-label">' + periodLabel + ' · 눌러서 경기 목록 보기</small></button>';
+    return '<button type="button" class="detailed-university-card" data-detail-university="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>대표 ' + wins + '승 ' + losses + '패 · ' + selected.length + '경기</small><small>'+sponsorLine+'</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span><small class="detailed-period-label">' + periodLabel + ' · 대표 경기 보기</small></button>';
   }).join("");
   const tierCards = IAKKANG_TIER_PERIODS.map(([name, start, end]) => {
     const selected = rows.filter((row) => {
@@ -668,16 +670,23 @@ function detailedSchoolRows(rows,name,start,end) {
     const date = String(row.date || "").slice(0,10);
     const team = String(row.teamMatch || "").split(/\s*vs\.?\s*/i);
     if (date < start || (end && date > end) || stageKey(row)==="sponsored") return false;
-    return team[0].trim()===name || (row.source==="manual" && !row.teamMatch &&
+    return team[0].trim()===name || (row.source==="manual" && !team[0].trim() &&
       ["college_event","college_cup","college_war","college_mini"].includes(stageKey(row)));
   });
 }
 function stageKey(row) {
   const key = v => String(v || "").replace(/\s/g,"").toLowerCase();
+  // 공식 프로리그 목록에서 확인된 아라미전 두 세트. 다른 팀리그에는 적용하지 않는다.
+  if(row.date==="2026-12-11" && row.opponent==="아라미" && row.map==="라데온" && /^낑pl[12]세트[45]경기$/.test(key(row.memo))) return "pro_league";
   for (const [name,code] of DETAILED_RECORD_CATEGORIES) {
     if ([row.category,row.eventType].some(v=>key(v)===code || key(v)===key(name))) return code;
   }
   const e=key(row.eventType);
+  if(e==="눈썩리그") return "pro_league";
+  if(e==="허접스타리그") return "team_event";
+  if(e==="노스타워즈") return "college_cup";
+  if(["k-중만컵","박퍼니정선숲퍼컵"].includes(e)) return "college_event";
+  if(["멸망전","마예준배마범컵5,6티어대회","시조새배식초퀸유스,8티어대회시즌1","하두링&두방시배5,6티어리그","hm배커널컵5,6티어대회"].includes(e)) return "solo_event";
   if(e==="ck") return "team_event";
   if(e.endsWith("프로리그")) return "pro_league";
   if(e.endsWith("대학리그") || /^jpl시즌/.test(e)) return "college_event";
