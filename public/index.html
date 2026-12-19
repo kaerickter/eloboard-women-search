@@ -64,6 +64,15 @@
       #detailedRecordDialog .detailed-university-card:hover {border-color:#526e79 !important;background:#eef4f3 !important}
       #detailedRecordClose {display:grid;place-items:center;padding:0;line-height:1;flex:none}
     </style>
+    <style>
+      #detailedRecordOpen {color:white !important;background:#176653 !important;border-color:#125544 !important;box-shadow:none !important}
+      .profile-title-iakkang:has(#detailedRecordOpen){display:flex;align-items:center;flex-wrap:wrap}
+      #detailedRecordDialog {position:fixed;resize:both;overflow:auto;min-width:min(340px,96vw);min-height:min(250px,90dvh);max-width:calc(100vw - 8px);container-type:inline-size}
+      #detailedRecordDialog .detailed-record-head {cursor:move;touch-action:none;user-select:none}
+      #detailedRecordDialog .detailed-university-grid,#detailedRecordDialog .detailed-tier-grid {grid-template-columns:repeat(auto-fit,minmax(min(100%,410px),1fr))}
+      #detailedRecordDialog .detailed-university-card small {white-space:nowrap}
+      @container (max-width:410px){#detailedRecordDialog .detailed-university-card small {font-size:clamp(12px,3.5cqw,15px)}}
+    </style>
   </head>
   <body>
         <nav class="site-nav" aria-label="페이지 이동">
@@ -196,6 +205,6 @@
       <div class="detailed-record-head"><div><p class="analysis-kicker">MATCH HISTORY</p><h2 id="detailedRecordTitle">이아깽 상세기록</h2></div><button id="detailedRecordClose" class="record-dialog-close" type="button" aria-label="닫기">×</button></div>
       <div id="detailedRecordContent" class="detailed-record-content"></div>
     </dialog>
-    <script src="./app.js?v=detailed-record-stage-school-23"></script>
+    <script src="./app.js?v=detailed-record-layout-24"></script>
   </body>
 </html>
