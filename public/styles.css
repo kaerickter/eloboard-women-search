@@ -24,6 +24,51 @@
 @media(max-width:980px){.matchup-panel{position:static}.profile-analysis-layout{grid-template-columns:1fr}}
 @media(max-width:680px){.record-entry-dialog form{padding:14px}.record-dialog-fields,.record-set-list{grid-template-columns:1fr}.record-set-fields{grid-template-columns:1fr 1fr}.record-set-fields label:last-child{grid-column:1/-1}.record-dialog-head h2{font-size:20px}.matchup-stat-grid{grid-template-columns:1fr 1fr}.matchup-match{grid-template-columns:75px 32px minmax(0,1fr)}.matchup-match small{grid-column:1/-1}.profile-match{grid-template-columns:1fr}.record-field-wide{grid-column:auto}}
 
+/* 상세기록 팝업: 기존 전적 입력 동작과 분리 */
+.profile-title-iakkang{align-items:center}
+.profile-title-iakkang .profile-actions{display:flex;align-items:center;gap:10px;flex:none}
+.detailed-record-open{min-height:54px;padding:12px 20px;border:1px solid #c9c3fa;border-radius:9px;background:#f2f0ff;color:#5144c5;font-size:17px;font-weight:900;cursor:pointer}
+.detailed-record-dialog{width:min(1100px,calc(100vw - 28px));max-height:calc(100vh - 28px);overflow:auto;padding:24px;border:1px solid #d9d6f6;border-radius:16px;background:#f8f9fd;color:var(--ink);box-shadow:0 24px 80px #17203355}
+.detailed-record-dialog::backdrop{background:#11182780;backdrop-filter:blur(3px)}
+.detailed-record-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid #e0e3ee}
+.detailed-record-head h2{font-size:25px}
+.detailed-category-section,.detailed-university-section{margin:18px 0 24px}
+.detailed-record-content h3{margin:0;font-size:18px}
+.detailed-category-links{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;margin-top:12px}
+.detailed-category-links button{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:52px;padding:10px 12px;border:1px solid #dfe3ee;border-radius:9px;background:#fff;color:#202b40;font-weight:900;white-space:normal}
+.detailed-category-links button:hover{border-color:#877df0;background:#f3f1ff;color:#5144c5}
+.detailed-category-links button span{color:#6d63d8;font-size:11px;white-space:nowrap}
+.detailed-section-title p{margin:5px 0 0;color:var(--muted);font-size:13px}
+.detailed-university-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.detailed-university-card{display:block;width:100%;padding:14px;border:1px solid #e0e4ee;border-radius:10px;background:#fff;color:var(--ink);text-align:left;white-space:normal}
+.detailed-university-card:hover{border-color:#877df0;background:#fbfaff}
+.detailed-university-title{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.detailed-university-title strong{font-size:16px}.detailed-university-title span{font-size:16px;font-weight:900;color:#202b40}
+.detailed-university-card>small{display:block;margin-top:6px;color:#4c5b72;font-size:13px;font-weight:800}
+.detailed-rate-track{height:7px;margin-top:9px;overflow:hidden;border-radius:99px;background:#edf0f3}
+.detailed-rate-track i{display:block;height:100%;border-radius:inherit;background:#7560e8}
+.detailed-university-card .detailed-period-label{color:#7b8494;font-size:11px}
+.detailed-reference-images{margin-top:24px;border-top:1px solid #e0e3ee;padding-top:15px}
+.detailed-reference-images summary{cursor:pointer;color:#46536b;font-weight:900}
+.detailed-image-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-top:12px}
+.detailed-image-grid figure{min-width:0;margin:0;padding:10px;border:1px solid #e0e4ee;border-radius:10px;background:#fff}
+.detailed-image-grid figcaption{margin-bottom:8px;color:#46536b;font-size:13px;font-weight:900}
+.detailed-image-grid img{display:block;width:100%;height:auto;border-radius:5px}
+.detailed-tier-section{margin:18px 0 24px}
+.detailed-tier-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:12px}
+.detailed-tier-card .detailed-university-title b{font-size:16px;color:#5144c5}
+.detailed-help{margin:5px 0 0;color:var(--muted);font-size:13px}
+.detailed-match-results{margin:18px 0;padding:14px;border:1px solid #e0e4ee;border-radius:10px;background:#fff}
+.detailed-match-results>p,.detailed-empty{margin:0;color:#69758a;font-size:14px}
+.detailed-results-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
+.detailed-results-head h3{font-size:17px}.detailed-results-head h3 small{color:#68758b;font-size:13px}
+.detailed-back-button{padding:8px 12px;border:1px solid #d9d6f6;border-radius:8px;background:#f2f0ff;color:#5144c5;font-size:13px}
+.detailed-match-list{display:grid;gap:5px;max-height:38vh;overflow:auto}
+.detailed-match-row{display:grid;grid-template-columns:100px 42px minmax(90px,1fr) minmax(85px,.7fr) minmax(100px,.9fr) minmax(120px,1.2fr);align-items:center;gap:8px;padding:9px 10px;border-bottom:1px solid #e9ecf2;font-size:13px}
+.detailed-match-row time{font-variant-numeric:tabular-nums}.detailed-match-row .result-win{color:#b33b4d;font-weight:900}.detailed-match-row .result-loss{color:#2f6da2;font-weight:900}.detailed-match-row small{color:#68758b;overflow-wrap:anywhere}
+@media(max-width:900px){.detailed-category-links{grid-template-columns:repeat(2,minmax(0,1fr))}.detailed-university-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.profile-title-iakkang .profile-actions{grid-column:1/-1;grid-row:3;justify-content:stretch}.profile-title-iakkang .profile-actions button{flex:1}.detailed-record-dialog{padding:16px}.detailed-category-links,.detailed-university-grid,.detailed-tier-grid,.detailed-image-grid{grid-template-columns:1fr}.detailed-record-head h2{font-size:21px}.detailed-results-head{align-items:flex-start;flex-direction:column}.detailed-match-row{grid-template-columns:82px 35px minmax(0,1fr);gap:5px}.detailed-match-row span:nth-of-type(2),.detailed-match-row span:nth-of-type(3){grid-column:3}.detailed-match-row small{grid-column:1/-1}}
+
 /* 전적 등록과 상대전적 가독성 보정 */
 .record-entry-open{display:inline-flex;min-width:200px;min-height:80px;align-items:center;justify-content:center;padding:16px 30px;font-size:20px;line-height:1.25}
 .record-entry-dialog{width:min(1380px,calc(100vw - 32px));font-size:16px}

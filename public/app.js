@@ -547,6 +547,9 @@ function renderProfile(data) {
   const recordEntryButton = isIakkang
     ? '<button id="recordEntryOpen" class="record-entry-open" type="button">＋ 전적 등록</button>'
     : "";
+  const detailedRecordButton = isIakkang
+    ? '<button id="detailedRecordOpen" class="detailed-record-open" type="button">상세기록</button>'
+    : "";
   const topStats = isIakkang
     ? '<div class="profile-inline-stats"><div class="profile-inline-stat"><span>총전적</span><strong>' + Number(profile.total?.games || profile.matches?.length || 0) + '경기</strong><small>' + Number(profile.total?.wins || 0) + '승 ' + Number(profile.total?.losses || 0) + '패</small></div><div class="profile-inline-stat"><span>최근 30일</span><strong>' + Number(profile.recent30?.games || 0) + '경기</strong><small>' + Number(profile.recent30?.wins || 0) + '승 ' + Number(profile.recent30?.losses || 0) + '패</small></div></div>'
     : '';
@@ -597,14 +600,147 @@ function renderProfile(data) {
   const matchHeader = '<div class="profile-match profile-match-head"><span>날짜</span><span>상대</span><span>결과</span><span>맵</span><span>경기종류·대진</span><span>경기방식·세트</span></div>';
 
   const iakkangControls = isIakkang ? '<div class="archive-status">로컬 저장 전적 ' + Number(profile.total?.games || profile.matches?.length || 0) + '경기 · 새 기록은 전적 등록에서 추가</div>' : '';
-  $("profile").innerHTML = '<div class="profile-title' + (isIakkang ? ' profile-title-iakkang' : '') + '"><div class="profile-identity">' + avatarMarkup(profile.name, profile.image) + '<div><strong>' + escapeHtml(profile.name) + '</strong><span>wr_id=' + profile.wrId + '</span></div></div>' + topStats + (isIakkang ? recordEntryButton : '') + '</div>' +
+  $("profile").innerHTML = '<div class="profile-title' + (isIakkang ? ' profile-title-iakkang' : '') + '"><div class="profile-identity">' + avatarMarkup(profile.name, profile.image) + '<div><strong>' + escapeHtml(profile.name) + '</strong><span>wr_id=' + profile.wrId + '</span></div></div>' + topStats + (isIakkang ? '<div class="profile-actions">' + detailedRecordButton + recordEntryButton + '</div>' : '') + '</div>' +
     '<div class="' + profileSummaryClass + '"><div class="profile-cards">' + cards.map((card) => '<div class="profile-card"><span>' + card[0] + '</span><strong>' + card[1] + '</strong><small>' + card[2] + '</small></div>').join("") + '</div></div>' +
     iakkangControls +
     most +
     '<div class="profile-section profile-period-section"><h3>' + periodTitle + '</h3><div class="profile-table">' + matchHeader + rows + '</div></div>';
   bindImageFallbacks($("profile"));
-  if (isIakkang) bindRecordEntryButton();
+  if (isIakkang) {
+    bindRecordEntryButton();
+    bindDetailedRecordDialog(profile);
+  }
   prepareMatchupPanel(profile);
+}
+
+const DETAILED_RECORD_CATEGORIES = [
+  ["프로리그", "pro_league"], ["팀리그", "team_event"], ["대학리그", "college_event"],
+  ["대학컵대회", "college_cup"], ["대학대전", "college_war"], ["미니대전", "college_mini"], ["개인리그", "solo_event"]
+];
+const IAKKANG_UNIVERSITY_PERIODS = [
+  ["보신대", "2023-11-07", "2023-12-29"], ["우끼끼즈", "2024-02-02", "2024-12-04"],
+  ["케이대", "2024-12-17", "2025-04-18"], ["JSA", "2025-05-05", "2025-07-17"],
+  ["흑카데미", "2025-08-14", "2026-07-09"], ["뉴캣슬", "2026-07-25", ""]
+];
+const IAKKANG_TIER_PERIODS = [
+  ["5티어", "2026-09-21", ""], ["6티어", "2024-12-24", "2026-09-20"],
+  ["7티어", "2024-03-08", "2024-12-23"], ["8티어", "2023-10-31", "2024-03-07"],
+  ["베이비", "2023-10-16", "2023-10-30"]
+];
+
+function detailedRecordMarkup(profile) {
+  const rows = profile.matches || [];
+  const categoryLinks = DETAILED_RECORD_CATEGORIES.map(([label, category]) => {
+    const count = matchesForDetailedCategory(rows, category).length;
+    return '<button type="button" data-detail-category="' + category + '">' + escapeHtml(label) + '<span>' + count + '경기 보기</span></button>';
+  }).join("");
+  const universityCards = IAKKANG_UNIVERSITY_PERIODS.map(([name, start, end]) => {
+    const selected = rows.filter((row) => {
+      const date = String(row.date || "").slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= start && (!end || date <= end);
+    });
+    const wins = selected.filter((row) => rowResult(row) === TXT.win).length;
+    const losses = selected.filter((row) => rowResult(row) === TXT.loss).length;
+    const decided = wins + losses;
+    const rate = decided ? (wins * 100 / decided).toFixed(1) : "0.0";
+    const width = decided ? Math.round(wins * 100 / decided) : 0;
+    const periodLabel = start.slice(2).replaceAll("-", ".") + "–" + (end ? end.slice(2).replaceAll("-", ".") : "현재");
+    return '<button type="button" class="detailed-university-card" data-detail-university="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>' + wins + '승 ' + losses + '패 · ' + selected.length + '경기</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span><small class="detailed-period-label">' + periodLabel + ' · 눌러서 경기 목록 보기</small></button>';
+  }).join("");
+  const tierCards = IAKKANG_TIER_PERIODS.map(([name, start, end]) => {
+    const selected = rows.filter((row) => {
+      const date = String(row.date || "").slice(0, 10);
+      return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= start && (!end || date <= end);
+    });
+    const wins = selected.filter((row) => rowResult(row) === TXT.win).length;
+    const losses = selected.filter((row) => rowResult(row) === TXT.loss).length;
+    const decided = wins + losses;
+    const rate = decided ? (wins * 100 / decided).toFixed(1) : "0.0";
+    const width = decided ? Math.round(wins * 100 / decided) : 0;
+    const periodLabel = start.replaceAll("-", ".") + "–" + (end ? end.replaceAll("-", ".") : "현재");
+    return '<button type="button" class="detailed-university-card detailed-tier-card" data-detail-tier="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>' + wins + '승 ' + losses + '패 · ' + selected.length + '경기</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span><small class="detailed-period-label">' + periodLabel + ' · 경기 목록 보기</small></button>';
+  }).join("");
+  const screenshots = [
+    ["무대별 전적 참고", "stage-records.png"], ["소속 대학별 전적 참고", "university-records.png"],
+    ["티어 이력 참고", "tier-history.png"], ["월별 전적 참고", "monthly-records.png"]
+  ].map(([label, file]) => '<figure><figcaption>' + label + '</figcaption><img src="./assets/detailed-record/' + file + '" alt="' + label + ' 화면"></figure>').join("");
+  return '<section class="detailed-category-section"><h3>무대별 전적</h3><p class="detailed-help">전적등록으로 저장한 경기까지 포함해 항목별로 확인합니다.</p><div class="detailed-category-links">' + categoryLinks + '</div></section>' +
+    '<section class="detailed-university-section"><div class="detailed-section-title"><div><h3>소속 대학별 전적</h3><p>알려주신 소속 기간 안의 저장 경기를 집계합니다. 대학 카드를 누르면 경기 목록을 확인할 수 있습니다.</p></div></div><div class="detailed-university-grid">' + universityCards + '</div></section>' +
+    '<section class="detailed-tier-section"><div class="detailed-section-title"><div><h3>티어별 이력</h3><p>티어 변경일 기준으로 저장 경기의 승·패와 경기 수를 집계합니다.</p></div></div><div class="detailed-tier-grid">' + tierCards + '</div></section>' +
+    '<section id="detailedMatchResults" class="detailed-match-results" aria-live="polite"><p>무대 또는 대학을 선택하면 해당 전적이 여기에 표시됩니다.</p></section>' +
+    '<section class="detailed-reference-images"><h3>첨부 참고 화면</h3><div class="detailed-image-grid">' + screenshots + '</div></section>';
+}
+
+function matchesForDetailedCategory(rows, category) {
+  const labels = {
+    pro_league: ["프로리그"], team_event: ["팀리그"], college_event: ["대학리그"],
+    college_cup: ["대학컵", "대학 컵", "컵대회"], college_war: ["대학대전"],
+    college_mini: ["미니대전"], solo_event: ["개인리그"]
+  }[category] || [];
+  return rows.filter((row) => {
+    const raw = [row.category, row.categoryName, row.eventName, row.stage, row.eventType, row.eventDetail, row.teamMatch, row.memo].join(" ").toLowerCase();
+    if (category === "college_cup" && String(row.category || "") === category) return true;
+    return labels.some((label) => raw.includes(label.toLowerCase()));
+  });
+}
+
+function detailedMatchRowsMarkup(rows, heading) {
+  const sorted = sortMatchesByRegistrationNewest(rows);
+  if (!sorted.length) return '<div class="detailed-results-head"><h3>' + escapeHtml(heading) + ' <small>0경기</small></h3><button type="button" class="detailed-back-button" data-detail-back>상세기록 메인으로</button></div><div class="detailed-empty">' + escapeHtml(heading) + '에 해당하는 저장 전적이 없습니다.</div>';
+  return '<div class="detailed-results-head"><h3>' + escapeHtml(heading) + ' <small>' + sorted.length + '경기</small></h3><button type="button" class="detailed-back-button" data-detail-back>상세기록 메인으로</button></div><div class="detailed-match-list">' + sorted.map((row) => {
+    const result = rowResult(row) || "미정";
+    const opponent = row.opponent || row.name || "상대 미상";
+    const tags = joinUniqueMatchLabels([row.eventType, row.eventDetail, row.teamMatch, row.memo]);
+    const format = [row.format, row.format && row.format !== "단판" && row.setNumber ? row.setNumber + "세트" : ""].filter(Boolean).join(" · ");
+    return '<div class="detailed-match-row"><time>' + escapeHtml(row.date || "날짜 미상") + '</time><strong class="' + (result === TXT.win ? "result-win" : result === TXT.loss ? "result-loss" : "") + '">' + escapeHtml(result) + '</strong><span>' + escapeHtml(opponent) + '</span><span>' + escapeHtml(row.map || "맵 미정") + '</span><span>' + escapeHtml(format || "방식 미상") + '</span><small>' + escapeHtml(tags || "") + '</small></div>';
+  }).join("") + '</div>';
+}
+
+function bindDetailedRecordDialog(profile) {
+  const dialog = $("detailedRecordDialog");
+  const open = $("detailedRecordOpen");
+  const close = $("detailedRecordClose");
+  if (!dialog || !open || !close) return;
+  $("detailedRecordContent").innerHTML = detailedRecordMarkup(profile);
+  open.addEventListener("click", () => dialog.showModal());
+  close.onclick = () => dialog.close();
+  dialog.onclick = (event) => {
+    if (event.target === dialog) dialog.close();
+  };
+  const content = $("detailedRecordContent");
+  content.onclick = (event) => {
+    const categoryButton = event.target.closest("[data-detail-category]");
+    const universityButton = event.target.closest("[data-detail-university]");
+    const tierButton = event.target.closest("[data-detail-tier]");
+    const backButton = event.target.closest("[data-detail-back]");
+    let matches = [];
+    let heading = "";
+    if (categoryButton) {
+      const category = categoryButton.dataset.detailCategory;
+      heading = DETAILED_RECORD_CATEGORIES.find(([, value]) => value === category)?.[0] || "무대별";
+      matches = matchesForDetailedCategory(profile.matches || [], category);
+    } else if (universityButton) {
+      heading = universityButton.dataset.detailUniversity + " 소속 기간 전적";
+      const start = universityButton.dataset.detailStart;
+      const end = universityButton.dataset.detailEnd;
+      matches = (profile.matches || []).filter((row) => {
+        const date = String(row.date || "").slice(0, 10);
+        return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= start && (!end || date <= end);
+      });
+    } else if (tierButton) {
+      heading = tierButton.dataset.detailTier + " 전적";
+      const start = tierButton.dataset.detailStart;
+      const end = tierButton.dataset.detailEnd;
+      matches = (profile.matches || []).filter((row) => {
+        const date = String(row.date || "").slice(0, 10);
+        return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= start && (!end || date <= end);
+      });
+    } else if (backButton) {
+      $("detailedMatchResults").innerHTML = '<p>무대 또는 대학·티어를 선택하면 해당 저장 전적이 여기에 표시됩니다.</p>';
+      return;
+    }
+    if (heading) $("detailedMatchResults").innerHTML = detailedMatchRowsMarkup(matches, heading);
+  };
 }
 
 function prepareMatchupPanel(profile) {
