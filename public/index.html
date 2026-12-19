@@ -67,6 +67,18 @@
     <style>
       #detailedRecordDialog .detail-win {color:#b33b4d;font-style:normal}
       #detailedRecordDialog .detail-loss {color:#2f6da2;font-style:normal}
+      #detailedRecordDialog {--accent:#215f78;--wash:#edf6fa;--edge:#b7d5df;--bar:#4589a3;color:#395566;background:#f6fafb}
+      #detailedRecordDialog .detailed-university-section {--accent:#216455;--wash:#eff8f4;--edge:#b7d9cb;--bar:#488d77}
+      #detailedRecordDialog .detailed-tier-section {--accent:#815521;--wash:#fcf6e9;--edge:#e6d2ae;--bar:#b38549}
+      #detailedRecordDialog :is(h2,h3,.analysis-kicker,.detailed-university-title strong,.detailed-university-title b) {color:var(--accent)}
+      #detailedRecordDialog .detailed-category-links button,#detailedRecordDialog .detailed-university-card {
+        background:linear-gradient(115deg,var(--wash),#fff) !important;color:var(--accent) !important;border-color:var(--edge) !important;border-inline-start:4px solid var(--bar) !important}
+      #detailedRecordDialog .detailed-category-links button:hover,#detailedRecordDialog .detailed-university-card:hover {background:var(--wash) !important;border-color:var(--bar) !important}
+      #detailedRecordDialog .detailed-rate-track {background:var(--edge)}
+      #detailedRecordDialog .detailed-rate-track i {background:var(--bar)}
+      #detailedRecordDialog .detailed-period-label {color:var(--accent)}
+      #detailedRecordDialog .detailed-match-row:nth-child(odd) {background:#f1f7fa}
+      #detailedRecordDialog .detailed-back-button,#detailedRecordDialog #detailedRecordClose {background:#286c75 !important;border-color:#286c75 !important}
       #detailedRecordOpen {color:white !important;background:#176653 !important;border-color:#125544 !important;box-shadow:none !important}
       .profile-title-iakkang:has(#detailedRecordOpen){display:flex;align-items:center;flex-wrap:wrap}
       #detailedRecordDialog {position:fixed;resize:both;overflow:auto;min-width:min(340px,96vw);min-height:min(250px,90dvh);max-width:calc(100vw - 8px);container-type:inline-size}
