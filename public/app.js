@@ -660,15 +660,10 @@ function detailedRecordMarkup(profile) {
     const periodLabel = start.replaceAll("-", ".") + "–" + (end ? end.replaceAll("-", ".") : "현재");
     return '<button type="button" class="detailed-university-card detailed-tier-card" data-detail-tier="' + escapeHtml(name) + '" data-detail-start="' + start + '" data-detail-end="' + end + '"><span class="detailed-university-title"><strong>' + escapeHtml(name) + '</strong><b>' + rate + '%</b></span><small>' + wins + '승 ' + losses + '패 · ' + selected.length + '경기</small><span class="detailed-rate-track"><i style="width:' + width + '%"></i></span><small class="detailed-period-label">' + periodLabel + ' · 경기 목록 보기</small></button>';
   }).join("");
-  const screenshots = [
-    ["무대별 전적 참고", "stage-records.png"], ["소속 대학별 전적 참고", "university-records.png"],
-    ["티어 이력 참고", "tier-history.png"], ["월별 전적 참고", "monthly-records.png"]
-  ].map(([label, file]) => '<figure><figcaption>' + label + '</figcaption><img src="./assets/detailed-record/' + file + '" alt="' + label + ' 화면"></figure>').join("");
   return '<section class="detailed-category-section"><h3>무대별 전적</h3><p class="detailed-help">전적등록으로 저장한 경기까지 포함해 항목별로 확인합니다.</p><div class="detailed-category-links">' + categoryLinks + '</div></section>' +
     '<section class="detailed-university-section"><div class="detailed-section-title"><div><h3>소속 대학별 전적</h3><p>알려주신 소속 기간 안의 저장 경기를 집계합니다. 대학 카드를 누르면 경기 목록을 확인할 수 있습니다.</p></div></div><div class="detailed-university-grid">' + universityCards + '</div></section>' +
     '<section class="detailed-tier-section"><div class="detailed-section-title"><div><h3>티어별 이력</h3><p>티어 변경일 기준으로 저장 경기의 승·패와 경기 수를 집계합니다.</p></div></div><div class="detailed-tier-grid">' + tierCards + '</div></section>' +
-    '<section id="detailedMatchResults" class="detailed-match-results" aria-live="polite"><p>무대 또는 대학을 선택하면 해당 전적이 여기에 표시됩니다.</p></section>' +
-    '<section class="detailed-reference-images"><h3>첨부 참고 화면</h3><div class="detailed-image-grid">' + screenshots + '</div></section>';
+    '<section id="detailedMatchResults" class="detailed-match-results" aria-live="polite"><p>무대·대학·티어를 선택하면 해당 전적을 볼 수 있습니다.</p></section>';
 }
 
 function matchesForDetailedCategory(rows, category) {

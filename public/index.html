@@ -38,6 +38,26 @@
     <link rel="stylesheet" href="./common-theme.css">
     <link rel="stylesheet" href="./purple-five-tabs.css?v=20260731-nav-score-calculator">
     <script defer src="./tournament-nav.js?v=20261210-navigation-fix"></script>
+    <style>
+      #detailedRecordDialog {width:min(1380px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:94dvh;padding:clamp(16px,2vw,32px);background:#f5f7f8;color:#17232e;border-color:#aebbc5}
+      #detailedRecordDialog .analysis-kicker,#detailedRecordDialog .detailed-category-links button span,
+      #detailedRecordDialog .detailed-university-title b,#detailedRecordDialog .detailed-period-label {color:#3a4e59}
+      #detailedRecordDialog .detailed-rate-track i {background:#397264}
+      #detailedRecordDialog .detailed-back-button,#detailedRecordDialog #detailedRecordClose {background:#31444e !important;color:white !important;box-shadow:none !important;border-color:#31444e !important}
+      #detailedRecordDialog button:focus-visible {outline:3px solid #277566;outline-offset:2px}
+      #detailedRecordDialog .detailed-category-links button,
+      #detailedRecordDialog .detailed-university-card {
+        background:#fff !important;color:#202b40 !important;border:1px solid #cfd6e4 !important;
+        box-shadow:none !important;height:auto !important;max-height:none !important;
+      }
+      #detailedRecordDialog .detailed-university-card {display:grid;align-content:start;gap:7px}
+      #detailedRecordDialog .detailed-university-card small {margin:0}
+      #detailedRecordDialog .detailed-rate-track {display:block;width:100%;height:6px;margin:0;overflow:hidden}
+      #detailedRecordDialog .detailed-rate-track i {display:block;height:6px}
+      #detailedRecordDialog .detailed-category-links button:hover,
+      #detailedRecordDialog .detailed-university-card:hover {border-color:#526e79 !important;background:#eef4f3 !important}
+      #detailedRecordClose {display:grid;place-items:center;padding:0;line-height:1;flex:none}
+    </style>
   </head>
   <body>
         <nav class="site-nav" aria-label="페이지 이동">
@@ -170,6 +190,6 @@
       <div class="detailed-record-head"><div><p class="analysis-kicker">MATCH HISTORY</p><h2 id="detailedRecordTitle">이아깽 상세기록</h2></div><button id="detailedRecordClose" class="record-dialog-close" type="button" aria-label="닫기">×</button></div>
       <div id="detailedRecordContent" class="detailed-record-content"></div>
     </dialog>
-    <script src="./app.js?v=20261214-detailed-record-v20"></script>
+    <script src="./app.js?v=detailed-record-no-images-21"></script>
   </body>
 </html>
