@@ -615,7 +615,7 @@ function renderProfile(data) {
 
 const DETAILED_RECORD_CATEGORIES = [
   ["프로리그", "pro_league"], ["팀리그", "team_event"], ["대학리그", "college_event"],
-  ["대학컵대회", "college_cup"], ["대학대전", "college_war"], ["미니대전", "college_mini"], ["개인리그", "solo_event"]
+  ["대학컵대회", "college_cup"], ["대학대전", "college_war"], ["미니대전", "college_mini"], ["개인리그", "solo_event"], ["스폰","sponsored"]
 ];
 const IAKKANG_UNIVERSITY_PERIODS = [
   ["보신대", "2023-11-07", "2023-12-29"], ["우끼끼즈", "2024-02-02", "2024-12-04"],
@@ -630,15 +630,12 @@ const IAKKANG_TIER_PERIODS = [
 
 function detailedRecordMarkup(profile) {
   const rows = profile.matches || [];
-  const categoryLinks = DETAILED_RECORD_CATEGORIES.map(([label, category]) => {
-    const count = matchesForDetailedCategory(rows, category).length;
-    return '<button type="button" data-detail-category="' + category + '">' + escapeHtml(label) + '<span>' + count + '경기 보기</span></button>';
+  const categoryLinks = [...DETAILED_RECORD_CATEGORIES,["분류 미확인",""]].map(([label, category]) => {
+    const group = matchesForDetailedCategory(rows, category);
+    return '<button type="button" data-detail-category="' + category + '">' + escapeHtml(label) + '<span>' + group.length + '전 · ' + group.filter(r=>rowResult(r)===TXT.win).length + '승 ' + group.filter(r=>rowResult(r)===TXT.loss).length + '패</span></button>';
   }).join("");
   const universityCards = IAKKANG_UNIVERSITY_PERIODS.map(([name, start, end]) => {
-    const selected = rows.filter((row) => {
-      const date = String(row.date || "").slice(0, 10);
-      return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= start && (!end || date <= end);
-    });
+    const selected = detailedSchoolRows(rows,name,start,end);
     const wins = selected.filter((row) => rowResult(row) === TXT.win).length;
     const losses = selected.filter((row) => rowResult(row) === TXT.loss).length;
     const decided = wins + losses;
@@ -666,17 +663,29 @@ function detailedRecordMarkup(profile) {
     '<section id="detailedMatchResults" class="detailed-match-results" aria-live="polite"><p>무대·대학·티어를 선택하면 해당 전적을 볼 수 있습니다.</p></section>';
 }
 
-function matchesForDetailedCategory(rows, category) {
-  const labels = {
-    pro_league: ["프로리그"], team_event: ["팀리그"], college_event: ["대학리그"],
-    college_cup: ["대학컵", "대학 컵", "컵대회"], college_war: ["대학대전"],
-    college_mini: ["미니대전"], solo_event: ["개인리그"]
-  }[category] || [];
-  return rows.filter((row) => {
-    const raw = [row.category, row.categoryName, row.eventName, row.stage, row.eventType, row.eventDetail, row.teamMatch, row.memo].join(" ").toLowerCase();
-    if (category === "college_cup" && String(row.category || "") === category) return true;
-    return labels.some((label) => raw.includes(label.toLowerCase()));
+function detailedSchoolRows(rows,name,start,end) {
+  return rows.filter(row => {
+    const date = String(row.date || "").slice(0,10);
+    const team = String(row.teamMatch || "").split(/\s*vs\.?\s*/i);
+    if (date < start || (end && date > end) || stageKey(row)==="sponsored") return false;
+    return team[0].trim()===name || (row.source==="manual" && !row.teamMatch &&
+      ["college_event","college_cup","college_war","college_mini"].includes(stageKey(row)));
   });
+}
+function stageKey(row) {
+  const key = v => String(v || "").replace(/\s/g,"").toLowerCase();
+  for (const [name,code] of DETAILED_RECORD_CATEGORIES) {
+    if ([row.category,row.eventType].some(v=>key(v)===code || key(v)===key(name))) return code;
+  }
+  const e=key(row.eventType);
+  if(e==="ck") return "team_event";
+  if(e.endsWith("프로리그")) return "pro_league";
+  if(e.endsWith("대학리그") || /^jpl시즌/.test(e)) return "college_event";
+  if(/^lasl시즌/.test(e) || e==="끝장전") return "solo_event";
+  return "";
+}
+function matchesForDetailedCategory(rows, category) {
+  return rows.filter(row=>stageKey(row)===category);
 }
 
 function detailedMatchRowsMarkup(rows, heading) {
@@ -712,16 +721,13 @@ function bindDetailedRecordDialog(profile) {
     let heading = "";
     if (categoryButton) {
       const category = categoryButton.dataset.detailCategory;
-      heading = DETAILED_RECORD_CATEGORIES.find(([, value]) => value === category)?.[0] || "무대별";
+      heading = DETAILED_RECORD_CATEGORIES.find(([, value]) => value === category)?.[0] || "분류 미확인";
       matches = matchesForDetailedCategory(profile.matches || [], category);
     } else if (universityButton) {
       heading = universityButton.dataset.detailUniversity + " 소속 기간 전적";
       const start = universityButton.dataset.detailStart;
       const end = universityButton.dataset.detailEnd;
-      matches = (profile.matches || []).filter((row) => {
-        const date = String(row.date || "").slice(0, 10);
-        return /^\d{4}-\d{2}-\d{2}$/.test(date) && date >= start && (!end || date <= end);
-      });
+      matches = detailedSchoolRows(profile.matches || [],universityButton.dataset.detailUniversity,start,end);
     } else if (tierButton) {
       heading = tierButton.dataset.detailTier + " 전적";
       const start = tierButton.dataset.detailStart;

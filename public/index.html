@@ -39,7 +39,13 @@
     <link rel="stylesheet" href="./purple-five-tabs.css?v=20260731-nav-score-calculator">
     <script defer src="./tournament-nav.js?v=20261210-navigation-fix"></script>
     <style>
-      #detailedRecordDialog {width:min(1380px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:94dvh;padding:clamp(16px,2vw,32px);background:#f5f7f8;color:#17232e;border-color:#aebbc5}
+      #detailedRecordDialog {width:calc(100vw - 24px);max-width:1800px;height:95dvh;max-height:calc(100dvh - 12px);padding:clamp(14px,2vw,32px);background:#f5f7f8;color:#17232e;border-color:#aebbc5}
+      #detailedRecordDialog h2 {font-size:clamp(26px,2vw,36px)}
+      #detailedRecordDialog h3,#detailedRecordDialog .detailed-university-title strong {font-size:23px}
+      #detailedRecordDialog .detailed-university-title b,#detailedRecordDialog .detailed-category-links button {font-size:21px}
+      #detailedRecordDialog small,#detailedRecordDialog p,#detailedRecordDialog .detailed-category-links button span,#detailedRecordDialog .detailed-back-button {font-size:16px;line-height:1.5}
+      #detailedRecordDialog .detailed-match-row {font-size:18px}
+      #detailedRecordDialog .detailed-category-links button {flex-wrap:wrap}
       #detailedRecordDialog .analysis-kicker,#detailedRecordDialog .detailed-category-links button span,
       #detailedRecordDialog .detailed-university-title b,#detailedRecordDialog .detailed-period-label {color:#3a4e59}
       #detailedRecordDialog .detailed-rate-track i {background:#397264}
@@ -190,6 +196,6 @@
       <div class="detailed-record-head"><div><p class="analysis-kicker">MATCH HISTORY</p><h2 id="detailedRecordTitle">이아깽 상세기록</h2></div><button id="detailedRecordClose" class="record-dialog-close" type="button" aria-label="닫기">×</button></div>
       <div id="detailedRecordContent" class="detailed-record-content"></div>
     </dialog>
-    <script src="./app.js?v=detailed-record-no-images-21"></script>
+    <script src="./app.js?v=detailed-record-stage-school-22"></script>
   </body>
 </html>
