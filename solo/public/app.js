@@ -29,12 +29,17 @@ async function refresh(){
     $('error').hidden=true;
   }catch(e){fail(e);$('live-status').textContent='수집기 연결 끊김';$('connection-note').textContent='화면 갱신이 중단되었습니다. 수집기 실행 상태를 확인해 주세요.';}finally{busy=false;}
 }
+function showChatButton(s){
+  // First broadcast recorded by the chat collector.
+  return !PREVIEW && s.bjId==='2ahgo1203' && Number(s.bno)>=299444701
+    && koreanDay(Date.parse(s.startedAt))>=koreanDay(Date.now()-89*86400000);
+}
 function render(r){
   $('scope').textContent=selected?'선택한 방송 회차':`${$('from').value} ~ ${$('to').value}`;
   for(const [id,key]of [['total','total'],['regular','regularTotal'],['challenge','missionTotal'],['battle','battleTotal'],['battle-earned','battleEarnedTotal'],['ad','adTotal']])$(id).textContent=fmt(r.totals[key]);
   $('event-count').textContent=fmt(r.totals.events)+'회 일반 후원';
   $('sessions').className='list'+(r.sessions.length?'':' empty');
-  $('sessions').innerHTML=r.sessions.length?r.sessions.map(s=>`<div class="record"><div class="content"><strong>${esc(s.title||'방송 기록')}</strong> ${!PREVIEW&&s.bjId==='2ahgo1203'?`<button data-chat="${esc(s.id)}">방송채팅보기</button>`:''}<p>${s.source==='manual'?'합방 수동':'본인 자동'} · ${esc(s.name||s.bjId||'이아깽')} · ${date(s.startedAt)} · ${s.endedAt?'종료 확인 '+date(s.endedAt):'종료 미확인'} · #${esc(s.bno)}</p></div><b class="amount">${fmt(s.total)}</b><div class="record-actions"><button data-session="${esc(s.id)}">상세</button><button class="danger" data-delete-session="${esc(s.id)}" ${PREVIEW?'disabled title="예시 기록은 삭제할 수 없습니다."':''}>삭제</button></div></div>`).join(''):'선택한 기간에 수집한 방송이 없습니다.';
+  $('sessions').innerHTML=r.sessions.length?r.sessions.map(s=>`<div class="record"><div class="content"><strong>${esc(s.title||'방송 기록')}</strong> ${showChatButton(s)?`<button data-chat="${esc(s.id)}">방송채팅보기</button>`:''}<p>${s.source==='manual'?'합방 수동':'본인 자동'} · ${esc(s.name||s.bjId||'이아깽')} · ${date(s.startedAt)} · ${s.endedAt?'종료 확인 '+date(s.endedAt):'종료 미확인'} · #${esc(s.bno)}</p></div><b class="amount">${fmt(s.total)}</b><div class="record-actions"><button data-session="${esc(s.id)}">상세</button><button class="danger" data-delete-session="${esc(s.id)}" ${PREVIEW?'disabled title="예시 기록은 삭제할 수 없습니다."':''}>삭제</button></div></div>`).join(''):'선택한 기간에 수집한 방송이 없습니다.';
   const correctionSession=r.sessions.some(s=>s.bno==='298101183');
   const notice=document.getElementById('correction-notice')||document.createElement('p');notice.id='correction-notice';notice.textContent=correctionSession?'10월 25일 기록은 외부 집계 사진으로 누락 4건·1,210개를 보완했습니다. 영상풍선 등 추가 누락 가능성이 있어 완전한 합계가 아닙니다.':'';notice.hidden=!correctionSession;$('feed').before(notice);
   const feed=r.sessions.flatMap(s=>s.recent.map(g=>({...g,broadcastName:s.name}))).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,35);

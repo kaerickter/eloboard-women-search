@@ -7,6 +7,8 @@ import {randomUUID} from 'node:crypto';
 import {applyMission,accountingView} from './mission-accounting.mjs';
 import {applyBattle} from './battle-accounting.mjs';
 import {initRecordBot} from './record-bot.mjs';
+// Match the report's inclusive 90 Korean calendar days by broadcast start.
+const chatCutoff = "((now() AT TIME ZONE 'Asia/Seoul')::date - 89)::timestamp AT TIME ZONE 'Asia/Seoul'";
 export class Store {
   constructor(connectionString){this.pool=new pg.Pool({connectionString,max:2,idleTimeoutMillis:10000,connectionTimeoutMillis:15000});this.cache=new Map();this.revision=Date.now();this.owner=randomUUID();this.bjId='2ahgo1203';this.root=this;this.pool.on('error',e=>{this.error=e.message;});}
   scope(bjId){const s=Object.create(this);s.bjId=bjId;s.root=this.root;return s;}
@@ -37,6 +39,7 @@ export class Store {
     try { await initRecordBot(this.pool); }
     catch (error) { this.recordBotError = error.message; console.error('전적 자동답변 저장소 준비 실패:', error); }
     await applyAdballoonCorrection20261113(this.pool);
+    this.scheduleChatCleanup();
     return(await this.pool.query('SELECT enabled FROM solo_archive.settings WHERE id=1')).rows[0].enabled;}
   async lease(){if(this.bjId==='2ahgo1203')return(await this.pool.query(`INSERT INTO solo_archive.lease VALUES(1,$1,now()+interval '90 seconds') ON CONFLICT(id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE solo_archive.lease.owner=$1 OR solo_archive.lease.expires_at<now() RETURNING owner`,[this.owner])).rowCount===1;return(await this.pool.query(`INSERT INTO solo_archive.target_leases VALUES($1,$2,now()+interval '90 seconds') ON CONFLICT(bj_id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at WHERE solo_archive.target_leases.owner=$2 OR solo_archive.target_leases.expires_at<now() RETURNING owner`,[this.bjId,this.owner])).rowCount===1;}
   async release(){if(this.bjId==='2ahgo1203')await this.pool.query('UPDATE solo_archive.lease SET expires_at=now() WHERE owner=$1',[this.owner]);else await this.pool.query('UPDATE solo_archive.target_leases SET expires_at=now() WHERE bj_id=$1 AND owner=$2',[this.bjId,this.owner]);}
@@ -48,11 +51,25 @@ export class Store {
   async usageLatest(){return(await this.pool.query('SELECT data FROM solo_archive.usage_snapshots ORDER BY at DESC LIMIT 1')).rows[0]?.data||null;}
   async usagePoints(points,start,end){if(points.length)await this.pool.query(`INSERT INTO solo_archive.usage_points SELECT resource,at,bytes FROM jsonb_to_recordset($1::jsonb) AS x(resource text,at timestamptz,bytes double precision) ON CONFLICT(resource,at) DO UPDATE SET bytes=GREATEST(solo_archive.usage_points.bytes,excluded.bytes)`,[JSON.stringify(points.map(p=>({resource:p.resource,at:new Date(p.at).toISOString(),bytes:p.bytes})))]);return(await this.pool.query('SELECT at,bytes FROM solo_archive.usage_points WHERE at>=$1 AND at<=$2',[start,end])).rows.map(p=>({at:p.at.getTime(),bytes:p.bytes}));}
   async usageBaseline(month){const b=(await this.pool.query('SELECT * FROM solo_archive.usage_baselines WHERE month=$1',[month])).rows[0];return b?{at:b.at.getTime(),bytes:b.bytes}:null;}
+  async pruneChat(){
+    return this.pool.query(`DELETE FROM solo_archive.chat c USING solo_archive.sessions s
+      WHERE c.session_id=s.id AND s.bj_id='2ahgo1203' AND s.started_at < (${chatCutoff})`);
+  }
+  scheduleChatCleanup(){
+    const clean=()=>this.pruneChat().catch(error=>console.error('Chat cleanup:',error.message));
+    void clean();
+    const schedule=()=>{
+      const day=86400000;
+      const delay=day-(Date.now()+9*3600000)%day;
+      this.chatTimer=setTimeout(()=>{void clean();schedule();},delay);
+      this.chatTimer.unref();
+    };
+    schedule();
+  }
   async session(info){
     const bno=String(info.BNO);
     const c=await this.pool.connect();try{await c.query('BEGIN');await c.query('UPDATE solo_archive.sessions SET ended_at=COALESCE(ended_at,now()) WHERE bj_id=$2 AND bno<>$1 AND ended_at IS NULL',[bno,this.bjId]);
       const s=(await c.query(`INSERT INTO solo_archive.sessions(id,bno,name,title,started_at,ended_at,bj_id,source) VALUES($1,$2,$3,$4,now(),NULL,$5,$6) ON CONFLICT(bno) DO UPDATE SET ended_at=NULL RETURNING *`,[randomUUID(),bno,info.BJNICK||this.bjId,info.TITLE||'',this.bjId,this.bjId==='2ahgo1203'?'auto':'manual'])).rows[0];
-      if(this.bjId==='2ahgo1203')await c.query(`DELETE FROM solo_archive.chat WHERE session_id IN (SELECT id FROM solo_archive.sessions WHERE bj_id=$1 ORDER BY started_at DESC,id DESC OFFSET 10)`,[this.bjId]);
       await c.query('COMMIT');this.changed();return s;
     }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}}
   async end(){await this.pool.query('UPDATE solo_archive.sessions SET ended_at=now() WHERE bj_id=$1 AND ended_at IS NULL',[this.bjId]);this.changed();}
@@ -60,12 +77,12 @@ export class Store {
   async saveChat(sessionId,chat){
     await this.pool.query(`INSERT INTO solo_archive.chat(receipt,session_id,at,nick,uid,message)
       SELECT $1,$2,$3,$4,$5,$6 WHERE EXISTS(SELECT 1 FROM solo_archive.lease WHERE id=1 AND owner=$7 AND expires_at>now())
-      AND $2 IN (SELECT id FROM solo_archive.sessions WHERE bj_id='2ahgo1203' ORDER BY started_at DESC,id DESC LIMIT 10)
+      AND EXISTS(SELECT 1 FROM solo_archive.sessions WHERE id=$2 AND bj_id='2ahgo1203' AND started_at >= (${chatCutoff}))
       ON CONFLICT(receipt) DO NOTHING`,[chat.receipt,sessionId,chat.at,chat.nick,chat.uid,chat.message,this.owner]);
   }
   async chatPage(id,before,search){
     const {rows}=await this.pool.query(`SELECT c.id,c.at,c.nick,c.uid,c.message FROM solo_archive.chat c
-      JOIN solo_archive.sessions s ON s.id=c.session_id WHERE s.deleted_at IS NULL AND c.session_id=$1
+      JOIN solo_archive.sessions s ON s.id=c.session_id WHERE s.deleted_at IS NULL AND c.session_id=$1 AND s.started_at >= (${chatCutoff})
       AND ($2::bigint IS NULL OR c.id<$2) AND ($3='' OR strpos(lower(c.nick||'('||c.uid||') '||c.message),lower($3))>0)
       ORDER BY c.id DESC LIMIT 101`,[id,before,search]);
     return {rows:rows.slice(0,100),more:rows.length>100};
@@ -87,5 +104,5 @@ export class Store {
     return{sessions:reports,donors:[...ranking.values()].sort((a,b)=>b.total-a.total||b.battleTotal-a.battleTotal),totals};
   }
   async export(from,to,id){const report=await this.report(from,to,id);const ids=report.sessions.map(s=>s.id);const events=(await this.pool.query('SELECT * FROM solo_archive.events WHERE session_id=ANY($1::text[]) ORDER BY id',[ids])).rows;return{exportedAt:new Date().toISOString(),report,events};}
-  async close(){await this.release();if(this.root===this)await this.pool.end();}
+  async close(){if(this.root===this)clearTimeout(this.chatTimer);await this.release();if(this.root===this)await this.pool.end();}
 }
