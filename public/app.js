@@ -81,6 +81,13 @@ function cleanName(value) {
   return String(value || "").replace(/\s+/g, "").toLowerCase();
 }
 
+function invalidDefaultProfile(data, name) {
+  if (cleanName(name) !== cleanName(DEFAULT_NAME)) return false;
+  const p = data?.profile;
+  return !p || String(p.wrId) !== DEFAULT_WR_ID || cleanName(p.name) !== cleanName(DEFAULT_NAME) ||
+    !p.total?.games || !Array.isArray(p.matches) || !p.matches.length;
+}
+
 function fmtPoint(value) {
   const sign = value > 0 ? "+" : "";
   return sign + Number(value || 0).toFixed(1);
@@ -374,6 +381,15 @@ function selectedCurrentMonth(date = new Date()) {
   return state.selectedYear === current.year && state.selectedMonth === current.month;
 }
 
+function selectedPeriodPrefix() {
+  return state.selectedYear + "-" + state.selectedMonth;
+}
+
+function selectedMonthComplete(data) {
+  const profile = data?.profile;
+  return !profile?.periodPartial || (profile.periodCompleteMonths || []).includes(selectedPeriodPrefix());
+}
+
 function displayMonth(month) {
   return String(Number(month) || month);
 }
@@ -503,6 +519,7 @@ function renderPeriod(data) {
   const day = periodStats(dayRows);
 
   $("periodLabel").textContent = (data.profile?.name || state.query || "선수") + " \u00b7 " + TXT.periodBasis;
+  if (!selectedMonthComplete(data)) $("periodLabel").textContent += " · 선택한 달은 확인된 경기만 집계";
   $("dayRowLabel").innerHTML = "<span>당일</span><small>"
     + matchWindow.startDate + " 06:01 ~ " + matchWindow.endDate + " 06:00</small>";
   $("dayRowLabel").title = matchWindow.startDate + " 오전 06:01부터 "
@@ -571,8 +588,7 @@ function renderProfile(data) {
     }).join("") + '</div></div>'
     : "";
 
-  const profileRows = sortMatchesByRegistrationNewest(profile.matches || []);
-  const periodRows = selectedMonthRows(profileRows);
+  const periodRows = sortMatchesByRegistrationNewest(selectedMonthRows(profile.matches || []));
   const periodTitle = state.selectedYear && state.selectedMonth
     ? state.selectedYear + TXT.yearSuffix + " " + state.selectedMonth + TXT.monthSuffix + " " + TXT.profileMatches
     : TXT.profileMatches;
@@ -633,13 +649,19 @@ function detailedScore(wins, losses) {
 }
 function detailedRecordMarkup(profile) {
   const rows = profile.matches || [];
+  const byStage = new Map();
+  for (const row of rows) {
+    const stage = stageKey(row);
+    if (!byStage.has(stage)) byStage.set(stage, []);
+    byStage.get(stage).push(row);
+  }
   const categoryLinks = DETAILED_RECORD_CATEGORIES.map(([label, category]) => {
-    const group = matchesForDetailedCategory(rows, category);
+    const group = byStage.get(category) || [];
     return '<button type="button" data-detail-category="' + category + '">' + escapeHtml(label) + '<span>' + group.length + '전 · ' + detailedScore(group.filter(r=>rowResult(r)===TXT.win).length, group.filter(r=>rowResult(r)===TXT.loss).length) + '</span></button>';
   }).join("");
   const universityCards = IAKKANG_UNIVERSITY_PERIODS.map(([name, start, end]) => {
     const selected = detailedSchoolRows(rows,name,start,end);
-    const sponsors = rows.filter(row => row.date >= start && (!end || row.date <= end) && stageKey(row)==="sponsored");
+    const sponsors = (byStage.get("sponsored") || []).filter(row => row.date >= start && (!end || row.date <= end));
     const sponsorLine = '(스폰 ' + sponsors.length + '전 ' + detailedScore(sponsors.filter(r=>rowResult(r)===TXT.win).length, sponsors.filter(r=>rowResult(r)===TXT.loss).length) + ')';
     const wins = selected.filter((row) => rowResult(row) === TXT.win).length;
     const losses = selected.filter((row) => rowResult(row) === TXT.loss).length;
@@ -672,7 +694,7 @@ function detailedSchoolRows(rows,name,start,end) {
   return rows.filter(row => {
     const date = String(row.date || "").slice(0,10);
     const team = String(row.teamMatch || "").split(/\s*vs\.?\s*/i);
-    if (date < start || (end && date > end) || stageKey(row)==="sponsored") return false;
+    if (date < start || (end && date > end) || (!team[0].trim() && row.source!=="manual") || stageKey(row)==="sponsored") return false;
     return team[0].trim()===name || (row.source==="manual" && !team[0].trim() &&
       ["college_event","college_cup","college_war","college_mini"].includes(stageKey(row)));
   });
@@ -717,8 +739,14 @@ function bindDetailedRecordDialog(profile) {
   const open = $("detailedRecordOpen");
   const close = $("detailedRecordClose");
   if (!dialog || !open || !close) return;
-  $("detailedRecordContent").innerHTML = detailedRecordMarkup(profile);
+  const updateCards = () => {
+    if (dialog.renderedMatches && dialog.renderedMatches === profile.matches) return;
+    $("detailedRecordContent").innerHTML = detailedRecordMarkup(profile);
+    dialog.renderedMatches = profile.matches;
+  };
+  if (dialog.open) updateCards();
   open.addEventListener("click", () => {
+    updateCards();
     dialog.showModal();
     const box = dialog.getBoundingClientRect();
     Object.assign(dialog.style,{margin:"0",inset:"auto",left:Math.max(0,Math.min(box.left,innerWidth-box.width))+"px",top:Math.max(0,Math.min(box.top,innerHeight-box.height))+"px"});
@@ -1261,7 +1289,8 @@ async function load(name = "", refresh = false) {
   state.requestId = requestId;
   const pages = 10;
   setSearchState("loading", refresh ? TXT.refreshing : TXT.loading);
-  resetResultPanels("검색 결과를 확인하고 있습니다.", "search-loading");
+  const keep = !!state.data?.profile && cleanName(state.query) === cleanName(name);
+  if (!keep) resetResultPanels("검색 결과를 확인하고 있습니다.", "search-loading");
   const params = new URLSearchParams({ pages: String(pages) });
   if (name) params.set("name", name);
   if (refresh) params.set("refresh", "1");
@@ -1272,6 +1301,9 @@ async function load(name = "", refresh = false) {
 
   const data = await fetchSearchJson("/api/data?" + params.toString(), controller.signal);
   if (requestId !== state.requestId) return;
+  if (invalidDefaultProfile(data,name) || (keep && !data.profile)) {
+    throw new Error("새 전적을 확인하지 못했습니다. 저장된 전적은 유지합니다.");
+  }
 
   state.query = name;
   state.data = data;
@@ -1301,6 +1333,7 @@ async function search(refresh = false) {
     if (expectedRequestId !== state.requestId) return;
     const errorMessage = error.message || TXT.loadFail;
     setSearchState("error", errorMessage);
+    if (state.data?.profile) return;
     resetResultPanels(errorMessage);
     $("profile").innerHTML = '<div class="empty search-error">' +
       escapeHtml(errorMessage) +
