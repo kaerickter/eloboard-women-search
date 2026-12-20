@@ -2,6 +2,7 @@ import WebSocket from 'ws';
 import {createHash} from 'node:crypto';
 import {makePacket,parsePacket,getLiveInfo,BroadcastOfflineError} from './protocol.mjs';
 
+import {randomUUID} from 'node:crypto';
 export function stationAdballoon(fields,bjId,sessionId){
   if(fields[0]!==bjId)return null;
   const donorId=String(fields[1]||'').trim(),donor=String(fields[2]||'').trim();
@@ -34,6 +35,8 @@ export class Collector {
       ws.on('message',data=>{if(gen!==this.generation)return;alive=Date.now();const p=parsePacket(data);
         if(p.serviceCode===1){if(p.retCode!==0)return ws.close();return ws.send(makePacket(2,[info.CHATNO,info.FTK,0,'','pver=2&access_system=html5&mode=landing']));}
         if(p.serviceCode===2){if(p.retCode===0)this.status('connected');else ws.close();return;}
+        const chat=p.serviceCode===5 && this.bjId==='2ahgo1203' && ![1,2].includes(Number(p.fields[3])) && p.fields[0] && p.fields[1]
+          ? {receipt:randomUUID(),at:new Date(),nick:p.fields[5]||p.fields[1],uid:p.fields[1].replace(/\(\d+\)$/,''),message:p.fields[0].replace(/\u0000/g,'')} : null;
         // Serialize writes: settlements must follow their earlier contributions.
         this.queue=this.queue.then(async()=>{
           let kind,payload,key=null;
@@ -50,7 +53,7 @@ export class Collector {
             payload=Object.fromEntries(['type','uuid','key','bj_id','is_relay','image','user_id','user_nick','gift_count','settle_count','title','mission_status'].filter(k=>e[k]!==undefined).map(k=>[k,e[k]]));kind=earned?'battle-settle':battle?'battle':'challenge';key=earned?this.bjId+':battle-settle:'+(e.uuid||('mission:'+e.key)):this.bjId+':'+e.uuid;
           }else return;
           let retries=0;
-          for(;;){try{const saved=kind==='gift-message'?await this.store.attachMessage(session.id,payload.donorId,payload.message):await this.store.record(session,kind,payload,key);if(saved)this.runtime.lastEventAt=new Date().toISOString();break;}catch(e){this.status('error','DB 저장 재시도 중: '+e.message);ws.terminate();await new Promise(r=>setTimeout(r,Math.min(30000,1000*2**Math.min(retries++,5))));await this.store.lease().catch(()=>{});}}
+          for(;;){try{if(chat)await this.store.saveChat(session.id,chat);const saved=kind==='gift-message'?await this.store.attachMessage(session.id,payload.donorId,payload.message):await this.store.record(session,kind,payload,key);if(saved)this.runtime.lastEventAt=new Date().toISOString();break;}catch(e){this.status('error','DB 저장 재시도 중: '+e.message);ws.terminate();await new Promise(r=>setTimeout(r,Math.min(30000,1000*2**Math.min(retries++,5))));await this.store.lease().catch(()=>{});}}
         }).catch(e=>{this.status('error','후원 저장 실패: '+e.message);ws.terminate();});
       });
       ws.on('error',e=>{if(gen===this.generation)this.status('error',e.message);});

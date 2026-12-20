@@ -34,7 +34,7 @@ function render(r){
   for(const [id,key]of [['total','total'],['regular','regularTotal'],['challenge','missionTotal'],['battle','battleTotal'],['battle-earned','battleEarnedTotal'],['ad','adTotal']])$(id).textContent=fmt(r.totals[key]);
   $('event-count').textContent=fmt(r.totals.events)+'회 일반 후원';
   $('sessions').className='list'+(r.sessions.length?'':' empty');
-  $('sessions').innerHTML=r.sessions.length?r.sessions.map(s=>`<div class="record"><div class="content"><strong>${esc(s.title||'방송 기록')}</strong><p>${s.source==='manual'?'합방 수동':'본인 자동'} · ${esc(s.name||s.bjId||'이아깽')} · ${date(s.startedAt)} · ${s.endedAt?'종료 확인 '+date(s.endedAt):'종료 미확인'} · #${esc(s.bno)}</p></div><b class="amount">${fmt(s.total)}</b><div class="record-actions"><button data-session="${esc(s.id)}">상세</button><button class="danger" data-delete-session="${esc(s.id)}" ${PREVIEW?'disabled title="예시 기록은 삭제할 수 없습니다."':''}>삭제</button></div></div>`).join(''):'선택한 기간에 수집한 방송이 없습니다.';
+  $('sessions').innerHTML=r.sessions.length?r.sessions.map(s=>`<div class="record"><div class="content"><strong>${esc(s.title||'방송 기록')}</strong> ${!PREVIEW&&s.bjId==='2ahgo1203'?`<button data-chat="${esc(s.id)}">방송채팅보기</button>`:''}<p>${s.source==='manual'?'합방 수동':'본인 자동'} · ${esc(s.name||s.bjId||'이아깽')} · ${date(s.startedAt)} · ${s.endedAt?'종료 확인 '+date(s.endedAt):'종료 미확인'} · #${esc(s.bno)}</p></div><b class="amount">${fmt(s.total)}</b><div class="record-actions"><button data-session="${esc(s.id)}">상세</button><button class="danger" data-delete-session="${esc(s.id)}" ${PREVIEW?'disabled title="예시 기록은 삭제할 수 없습니다."':''}>삭제</button></div></div>`).join(''):'선택한 기간에 수집한 방송이 없습니다.';
   const correctionSession=r.sessions.some(s=>s.bno==='298101183');
   const notice=document.getElementById('correction-notice')||document.createElement('p');notice.id='correction-notice';notice.textContent=correctionSession?'10월 25일 기록은 외부 집계 사진으로 누락 4건·1,210개를 보완했습니다. 영상풍선 등 추가 누락 가능성이 있어 완전한 합계가 아닙니다.':'';notice.hidden=!correctionSession;$('feed').before(notice);
   const feed=r.sessions.flatMap(s=>s.recent.map(g=>({...g,broadcastName:s.name}))).sort((a,b)=>b.at.localeCompare(a.at)).slice(0,35);
@@ -57,7 +57,38 @@ $('monitor').onclick=()=>action(()=>api('/api/monitor',{method:'POST',body:JSON.
 $('filter').onclick=()=>{selected='';lastRender='';refresh();};
 $('all-sessions').onclick=()=>{selected='';lastRender='';refresh();};
 function confirmDelete(title){return new Promise(resolve=>{const dialog=$('delete-dialog');$('delete-record-title').textContent=title;let confirmed=false;$('delete-cancel').onclick=()=>dialog.close();$('delete-confirm').onclick=()=>{confirmed=true;dialog.close();};dialog.onclose=()=>resolve(confirmed);dialog.showModal();});}
-$('sessions').onclick=async e=>{const button=e.target.closest('[data-delete-session]');if(button){if(PREVIEW||button.disabled)return;const id=button.dataset.deleteSession,title=button.closest('.record').querySelector('strong').textContent;if(!await confirmDelete(title))return;button.disabled=true;action(async()=>{try{await api('/api/session/delete',{method:'POST',body:JSON.stringify({id,confirm:true})});selected='';reportEtag='';reportCache=null;reportQuery='';}finally{button.disabled=false;}});return;}const id=e.target.closest('[data-session]')?.dataset.session;if(id){selected=id;lastRender='';refresh();}};
+let chatSession='',chatBefore='',chatSearch='',chatRequest=0;
+const chatTime=new Intl.DateTimeFormat('ko-KR',{timeZone:'Asia/Seoul',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'});
+async function loadChat(append=false){
+  const version=++chatRequest;
+  if(!append){chatBefore='';$('chat-rows').replaceChildren();}
+  $('chat-more').hidden=true;
+  $('chat-status').textContent='불러오는 중…';
+  try{
+    const params=new URLSearchParams({session:chatSession,before:chatBefore,q:chatSearch});
+    const page=await (await api('/api/chat?'+params)).json();
+    if(version!==chatRequest)return;
+    for(const row of page.rows){
+      const tr=$('chat-rows').insertRow();
+      for(const value of [chatTime.format(new Date(row.at)),row.nick+'('+row.uid+')',row.message])tr.insertCell().textContent=value;
+    }
+    if(page.rows.length)chatBefore=page.rows.at(-1).id;
+    $('chat-more').hidden=!page.more;
+    $('chat-status').textContent=page.rows.length?'최근 채팅부터 표시':chatSearch?'검색 결과가 없습니다.':'보관된 채팅이 없습니다.';
+  }catch(error){if(version===chatRequest)$('chat-status').textContent=error.message;}
+}
+$('chat-filter').onsubmit=e=>{e.preventDefault();chatSearch=$('chat-query').value.trim();loadChat();};
+$('chat-more').onclick=()=>loadChat(true);
+$('chat-close').onclick=()=>$('chat-dialog').close();
+$('sessions').onclick=async e=>{
+  const chatButton=e.target.closest('[data-chat]');
+  if(chatButton){
+    chatSession=chatButton.dataset.chat;
+    chatSearch=$('chat-query').value='';
+    $('chat-name').textContent=chatButton.closest('.record').querySelector('strong').textContent;
+    $('chat-dialog').showModal();
+    return loadChat();
+  }const button=e.target.closest('[data-delete-session]');if(button){if(PREVIEW||button.disabled)return;const id=button.dataset.deleteSession,title=button.closest('.record').querySelector('strong').textContent;if(!await confirmDelete(title))return;button.disabled=true;action(async()=>{try{await api('/api/session/delete',{method:'POST',body:JSON.stringify({id,confirm:true})});selected='';reportEtag='';reportCache=null;reportQuery='';}finally{button.disabled=false;}});return;}const id=e.target.closest('[data-session]')?.dataset.session;if(id){selected=id;lastRender='';refresh();}};
 $('access').onclick=async()=>{await api('/logout',{method:'POST',body:'{}'});location.reload();};
 async function download(url,name){const response=await api(url),blob=await response.blob(),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
 function textExport(payload){const r=payload.report,clean=v=>String(v??'').replace(/[\t\r\n]+/g,' '),lines=['이아깽 방송기록','조회 기간: '+$('from').value+' ~ '+$('to').value,'정산 반영 합계: '+fmt(r.totals.total)+'개','일반: '+fmt(r.totals.regularTotal)+'개 / 도전 정산: '+fmt(r.totals.missionTotal)+'개 / 대결 획득: '+fmt(r.totals.battleEarnedTotal)+'개','애드벌룬: '+fmt(r.totals.adTotal)+'개','대결 후원(정산 합계 제외): '+fmt(r.totals.battleTotal)+'개','','[방송 회차]'];for(const x of r.sessions)lines.push([clean(x.title),clean(x.name),date(x.startedAt),'방송번호 '+x.bno,fmt(x.total)+'개'].join(' | '));lines.push('','[후원자 순위]','순위\t후원자\t아이디\t합계\t일반\t도전 정산\t애드벌룬\t대결 후원');sortedDonors(r.donors).forEach((d,i)=>lines.push([i+1,clean(d.donor),clean(d.donorId),d.total||0,d.regularTotal||0,d.missionTotal||0,d.adTotal||0,d.battleTotal||0].join('\t')));lines.push('','※ 대결 획득은 스트리머 정산액이며 후원자별로 임의 배분하지 않습니다.','','[수신 기록]');for(const e of payload.events||[]){const p=e.payload||{};lines.push([date(e.at),clean(p.serviceCode===86?'VOD 별풍선':p.serviceCode===105?'영상풍선':({regular:'일반',adballoon:'애드벌룬',battle:'대결 후원','battle-settle':'대결 획득',challenge:'도전미션'})[e.kind]||e.kind),clean(p.type),clean(p.donor||p.user_nick||p.donorId||p.user_id),clean(p.title),p.settle_count??p.count??p.gift_count??'',clean(p.mission_status),clean(p.key),clean(p.message)].join(' | '));}return lines.join('\r\n');}
