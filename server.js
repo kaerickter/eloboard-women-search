@@ -1131,6 +1131,7 @@ const API_CATEGORY_LABELS = {
   pro_league: "프로리그",
   team_event: "팀리그",
   college_event: "대학리그",
+  college_cup: "대학컵대회",
   college_war: "대학대전",
   college_mini: "미니대전",
   solo_event: "개인리그",
@@ -1608,7 +1609,7 @@ async function fetchPublicEloMonthHtml(playerId, month, freshness = "") {
   const endDay = today.startsWith(month) ? Math.min(lastDay, Number(today.slice(8, 10))) : lastDay;
   let requests = 1;
   const requestLimit = 80;
-  const categories = ["pro_league", "team_event", "college_event", "college_war", "college_mini", "solo_event", "sponsored"];
+  const categories = ["pro_league", "team_event", "college_event", "college_cup", "college_war", "college_mini", "solo_event", "sponsored"];
   async function collect(first, last) {
     if (requests >= requestLimit) return { html: "", complete: false };
     requests += 1;
@@ -2471,10 +2472,16 @@ function iakkangProfileFromState(state) {
   };
 }
 
+let calculatedIakkangState;
+let calculatedIakkangProfile;
 async function loadStoredIakkangProfile() {
-  const state = await loadIakkangRecordState() || readBundledIakkangArchive();
+  const state = await loadIakkangRecordState();
+  if (!state?.matches?.length) return null;
+  if (state === calculatedIakkangState) return calculatedIakkangProfile;
   const profile = iakkangProfileFromState(state);
   if (profile) {
+    calculatedIakkangState = state;
+    calculatedIakkangProfile = profile;
     const cacheTime = Date.parse(state.updatedAt || "") || Date.now();
     profileCache.set("api:" + IAKKANG_API_ID, { cacheTime, profile });
   }
@@ -5369,7 +5376,7 @@ const server = http.createServer(async (req, res) => {
       inputs.splice(0, inputs.length, ...rowsWithSharedMemo);
       await ensureSpawnDiaryStorage();
       await ensureIakkangRecordStore();
-      const current = await loadIakkangRecordState() || readBundledIakkangArchive();
+      const current = await loadIakkangRecordState();
       const client = await tierAdmin.pool.connect();
       let added = [];
       let nextState;
@@ -5452,7 +5459,7 @@ const server = http.createServer(async (req, res) => {
       }
       await ensureSpawnDiaryStorage();
       await ensureIakkangRecordStore();
-      const current = await loadIakkangRecordState() || readBundledIakkangArchive();
+      const current = await loadIakkangRecordState();
       const client = await tierAdmin.pool.connect();
       let nextState;
       let diaryDeleted = 0;
