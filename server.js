@@ -4487,6 +4487,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 500, JSON.stringify({ error: error.message || "공용 스코어보드를 저장하지 못했습니다." }), "application/json; charset=utf-8");
     }
   }
+  if (url.pathname === "/api/new-dream-cup") {
+    return require("./new-dream-cup-store")(req, res, url, tierAdmin, requestIsSameOrigin, ensureScoreboardStateTable, send);
+  }
   if (url.pathname === "/api/jungman-cup-state" && req.method === "GET") {
     try {
       return send(res, 200, JSON.stringify(await loadJungmanCupState()), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
