@@ -10,7 +10,7 @@ const DATABASE_RETRY_MS = 15000;
 
 function defaultState(feature) {
   if (feature === "bingo") return {
-    size: 4, title: "빙고", chickenCount: 0,
+    size: 4, title: "빙고", chickenCount: 0, boards: {}, modeTeamNames: {}, territoryBingoPoints: 3,
     cells: Array(25).fill(""), checked: Array(25).fill(false),
     mode: "classic", owners: Array(25).fill(0),
     teamColors: ["#ef5b78", "#3b82f6"], teamNames: ["1팀", "2팀"],
@@ -110,13 +110,29 @@ function syncBingoTimerToServer(rawTimer, now = Date.now()) {
 function normalizeState(feature, raw = {}) {
   if (feature === "bingo") {
     const size = Number(raw.size) === 5 ? 5 : 4;
+    const mode = ["territory", "score-territory"].includes(raw.mode) ? raw.mode : "classic";
+    const active = mode + "-" + size;
+    const boards = {};
+    for (const type of ["classic","territory","score-territory"]) {
+      for (const width of [4,5]) {
+        const key = type + "-" + width;
+        const board = raw.boards?.[key] || (key === active ? raw : {});
+        boards[key] = {
+          cells: Array.from({length:25}, (_,i)=>text(board.cells?.[i],34)),
+          checked: Array.from({length:25}, (_,i)=>Boolean(board.checked?.[i])),
+          owners: Array.from({length:25}, (_,i)=>[1,2].includes(Number(board.owners?.[i])) ? Number(board.owners[i]) : 0)
+        };
+      }
+    }
+    const modeTeamNames = {};
+    for (const type of ["territory","score-territory"]) {
+      modeTeamNames[type] = Array.from({length:2}, (_,i)=>text(raw.modeTeamNames?.[type]?.[i] || raw.teamNames?.[i] || (i+1)+"팀",16));
+    }
     return {
       size, title: text(raw.title || "빙고", 28),
       chickenCount: number(raw.chickenCount, 0, 999, 0),
-      cells: Array.from({ length: 25 }, (_, index) => text(raw.cells?.[index], 34)),
-      checked: Array.from({ length: 25 }, (_, index) => Boolean(raw.checked?.[index])),
-      mode: raw.mode === "territory" ? "territory" : "classic",
-      owners: Array.from({ length: 25 }, (_, index) => [1, 2].includes(Number(raw.owners?.[index])) ? Number(raw.owners[index]) : 0),
+      ...boards[active], boards, mode, modeTeamNames,
+      territoryBingoPoints: number(raw.territoryBingoPoints,1,100,3),
       teamColors: Array.from({ length: 2 }, (_, index) => /^#[0-9a-f]{6}$/i.test(raw.teamColors?.[index] || "")
         ? raw.teamColors[index] : ["#ef5b78", "#3b82f6"][index]),
       teamNames: Array.from({ length: 2 }, (_, index) => text(raw.teamNames?.[index] || `${index + 1}팀`, 16)),
@@ -294,10 +310,19 @@ function setupCollaboration(io) {
   }
   function presence(feature, code) {
     const sockets = io.sockets.adapter.rooms.get(roomKey(feature, code));
-    io.to(roomKey(feature, code)).emit("room:presence", { count: sockets?.size || 0 });
+    io.to(roomKey(feature, code)).emit("room:presence", { code, count: sockets?.size || 0 });
   }
 
   io.on("connection", (socket) => {
+    async function enter(feature, code) {
+      const previous = socket.data.room;
+      if (previous) {
+        await socket.leave(roomKey(previous.feature, previous.code));
+        presence(previous.feature,previous.code);
+      }
+      await socket.join(roomKey(feature,code));
+      socket.data.room = {feature,code};
+    }
     socket.on("room:create", async (payload = {}, reply = () => {}) => {
       try {
         const feature = String(payload.feature || "");
@@ -308,8 +333,7 @@ function setupCollaboration(io) {
         if (feature === "bingo" || feature === "kill-bet") room.state.timer = startBingoTimerFromServer(room.state.timer);
         rooms.set(roomKey(feature, code), room);
         await store.save(feature, code, room);
-        await socket.join(roomKey(feature, code));
-        socket.data.room = { feature, code };
+        await enter(feature, code);
         reply({ ok: true, code, state: room.state, version: room.version });
         presence(feature, code);
       } catch (error) { reply({ ok: false, error: error.message || "방을 만들지 못했습니다." }); }
@@ -323,9 +347,7 @@ function setupCollaboration(io) {
         const room = await getRoom(feature, code);
         if (!room) throw new Error("존재하지 않는 방입니다.");
         if (feature === "bingo" || feature === "kill-bet") room.state.timer = syncBingoTimerToServer(room.state.timer);
-        if (socket.data.room) await socket.leave(roomKey(socket.data.room.feature, socket.data.room.code));
-        await socket.join(roomKey(feature, code));
-        socket.data.room = { feature, code };
+        await enter(feature, code);
         reply({ ok: true, code, state: room.state, version: room.version });
         presence(feature, code);
       } catch (error) { reply({ ok: false, error: error.message || "방에 참여하지 못했습니다." }); }
@@ -339,6 +361,9 @@ function setupCollaboration(io) {
         const room = await getRoom(feature, code);
         const draft = structuredClone(room.state);
         setAtPath(draft, payload.path, payload.kind === "increment" ? payload.delta : payload.value, payload.kind);
+        if (feature === "bingo" && /^(cells|owners|checked)(\.|$)/.test(payload.path) && draft.boards) {
+          draft.boards[draft.mode+"-"+draft.size] = {cells:draft.cells,owners:draft.owners,checked:draft.checked};
+        }
         room.state = normalizeState(feature, draft);
         if ((feature === "bingo" || feature === "kill-bet") && payload.path === "timer") {
           room.state.timer = startBingoTimerFromServer(room.state.timer);
@@ -346,9 +371,9 @@ function setupCollaboration(io) {
         room.version += 1;
         room.updatedAt = new Date().toISOString();
         const event = { opId: text(payload.opId, 80), path: text(payload.path, 120), kind: payload.kind === "increment" ? "increment" : "set", value: payload.value, delta: payload.delta, state: room.state, version: room.version, clientId: text(payload.clientId, 80) };
-        socket.to(roomKey(feature, code)).emit("room:patch", event);
+        socket.to(roomKey(feature, code)).emit("room:patch", { ...event, code });
         if (feature === "bingo" && payload.path === "timer") {
-          io.to(roomKey(feature, code)).emit("bingo:timer", { timer: room.state.timer });
+          io.to(roomKey(feature, code)).emit("bingo:timer", { code, timer: room.state.timer });
         }
         reply({ ok: true, version: room.version, state: room.state });
         scheduleSave(feature, code, room);
@@ -357,13 +382,13 @@ function setupCollaboration(io) {
 
     socket.on("bingo:timer", async (payload = {}) => {
       const roomInfo = socket.data.room;
-      if (roomInfo?.feature !== "bingo") return;
+      if (roomInfo?.feature !== "bingo" || (payload.code && payload.code !== roomInfo.code)) return;
       const room = await getRoom("bingo", roomInfo.code);
       if (!room) return;
       const timer = normalizeBingoTimer(payload.timer);
       if (room.state.timer?.revision && timer.revision !== room.state.timer.revision) return;
       room.state.timer = syncBingoTimerToServer(room.state.timer);
-      io.to(roomKey("bingo", roomInfo.code)).emit("bingo:timer", { timer: room.state.timer });
+      io.to(roomKey("bingo", roomInfo.code)).emit("bingo:timer", { code:roomInfo.code, timer: room.state.timer });
     });
 
     socket.on("room:reset", async (payload = {}, reply = () => {}) => {
@@ -375,7 +400,7 @@ function setupCollaboration(io) {
         room.state = defaultState(feature);
         room.version += 1;
         await store.save(feature, code, room);
-        io.to(roomKey(feature, code)).emit("room:snapshot", { state: room.state, version: room.version, reset: true });
+        io.to(roomKey(feature, code)).emit("room:snapshot", { code, state: room.state, version: room.version, reset: true });
         reply({ ok: true });
       } catch (error) { reply({ ok: false, error: error.message || "방을 초기화하지 못했습니다." }); }
     });
