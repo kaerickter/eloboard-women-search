@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#080c25">
+    <title>판타지유배 뉴드림컵 · ELO Kitten</title>
+    <link rel="stylesheet" href="./common-theme.css">
+    <link rel="stylesheet" href="./purple-five-tabs.css?v=20260731-nav-score-calculator">
+    <link rel="stylesheet" href="./new-dream-cup.css">
+    <script defer src="./tournament-nav.js?v=20261210-navigation-fix"></script>
+    <script defer src="./new-dream-cup.js"></script>
+  </head>
+  <body class="dream-page">
+    <nav class="site-nav" aria-label="페이지 이동">
+      <a class="site-tab" href="./tiers.html">티어표</a>
+      <a class="site-tab" href="./spawn-diary.html">스폰일지</a>
+      <a class="site-tab" href="./index.html">전적검색</a>
+      <a class="site-tab matchup" href="./matchup.html">상대전적</a>
+      <a class="site-tab university" href="./university-matchup.html">대학대결</a>
+      <a class="site-tab" href="./scoreboard.html">스코어보드</a>
+      <a class="site-tab bingo" href="./bingo-board.html">빙고판 열기</a>
+      <a class="site-tab" href="./kill-bet.html">킬 내기</a>
+      <a class="site-tab" href="./match-scoreboard.html">점수계산기</a>
+      <a class="site-tab roulette" href="./lucky-roulette.html">행운 돌림판</a>
+      <a class="site-tab cup-tab" href="./jungman-cup.html">K-중만컵</a>
+    </nav>
+
+    <main id="dream">
+  <header>
+    <div><small>SOOP × FANTAJ　/　NEW DREAM CUP</small>
+    <h1>판타지유배 뉴드림컵</h1>
+    <p>2026.12.12 — 2027.01.23</p></div>
+    <svg viewBox="0 0 200 160" aria-hidden="true">
+      <defs><linearGradient id="metal" x2="1" y2=".5"><stop stop-color="#e8dfff"/><stop offset=".32" stop-color="#fff"/><stop offset=".56" stop-color="#bbb1ff"/><stop offset="1" stop-color="#fc89ed"/></linearGradient></defs>
+      <g fill="none" stroke="url(#metal)" stroke-width="8"><path d="M61 36H28Q32 85 80 84M139 36H172Q168 85 120 84"/></g>
+      <path fill="url(#metal)" d="M49 18H151Q147 89 109 98L108 114L133 124V131H67V124L92 114L91 98Q53 89 49 18M61 136H139V145H61"/>
+      <path fill="#603bcc" d="M100 32L106 47L123 49L110 60L114 77L100 68L86 77L90 60L77 49L94 47Z"/>
+      <path fill="#fff" d="M31 93l4 13 13 4-13 4-4 13-4-13-13-4 13-4zM173 5l3 9 9 3-9 3-3 9-3-9-9-3 9-3z"/>
+    </svg>
+    <div class="final"><small>GRAND FINAL</small><strong>1월 23일 (토) 17:00</strong>상암콜로세움 · 결승전 외 전 경기 온라인</div>
+  </header>
+  <div class="tools mode"><b>뉴드림컵</b><span id="status" role="status"></span><button id="mode" class="primary">관리자 로그인</button></div><div id="board"></div><div class="layout">
+    <section><div class="heading"><h2>대회 일정</h2><small>한국 시간</small></div>
+      <div id="filters" aria-label="일정 필터"></div>
+      <div id="schedule"></div>
+    </section>
+    <section id="details" tabindex="-1">
+      <div id="match" aria-live="polite"></div>
+      <div id="views"><button data-view="entry">경기 엔트리</button><button data-view="tree">전체 대진표 ↑</button></div>
+      <div id="content"></div>
+      <a href="#filters">↑ 일정으로 돌아가기</a>
+    </section>
+  </div>
+</main>
+<dialog id="login"><form id="credentials"><h3>뉴드림컵 관리</h3>
+<label>티어표 관리자 비밀번호 <input id="pw" type="password" required autocomplete="current-password"></label>
+<p id="error" role="alert"></p><button type="button" id="dismiss">취소</button> <button type="submit">로그인</button></form></dialog>
+</body></html>

@@ -11,11 +11,11 @@
     const isCupPage = location.pathname.endsWith('/jungman-cup.html');
     const isBracketPage = location.pathname.endsWith('/tournament-bracket.html');
     link.textContent = '대회';
-    link.href = './tournament-bracket.html';
+    link.href = './new-dream-cup.html';
     link.setAttribute('aria-haspopup', 'true');
     link.setAttribute('aria-expanded', 'false');
     if (isCupPage) link.removeAttribute('aria-current');
-    if (isBracketPage) {
+    if (isBracketPage || location.pathname.endsWith('/new-dream-cup.html')) {
       link.classList.add('active');
       link.setAttribute('aria-current', 'page');
     }
@@ -23,23 +23,70 @@
     const submenu = document.createElement('div');
     submenu.className = 'tournament-submenu';
     submenu.setAttribute('aria-label', '대회 하위 메뉴');
-    submenu.innerHTML = '<a href="./jungman-cup.html">K-중만컵</a><a href="./tournament-bracket.html">대진표</a>';
-    submenu.querySelector(isCupPage ? 'a:first-child' : isBracketPage ? 'a:last-child' : 'a:first-child')
-      ?.classList.toggle('is-current', isCupPage || isBracketPage);
-    if (isCupPage) submenu.querySelector('a:first-child').setAttribute('aria-current', 'page');
-    if (isBracketPage) submenu.querySelector('a:last-child').setAttribute('aria-current', 'page');
+    const pages = [
+      ['new-dream-cup.html', '판타지유배 뉴드림컵'],
+      ['jungman-cup.html', 'K-중만컵'],
+      ['tournament-bracket.html', '대진표']
+    ];
+    submenu.style.minWidth = 'max-content';
+    for (const [file, title] of pages) {
+      const item = document.createElement('a');
+      item.href = './' + file;
+      item.textContent = title;
+      if (location.pathname.endsWith('/' + file)) {
+        item.className = 'is-current';
+        item.setAttribute('aria-current', 'page');
+      }
+      submenu.append(item);
+    }
     wrapper.append(submenu);
-
-    const open = () => { nav.classList.add('tournament-nav-open'); link.setAttribute('aria-expanded', 'true'); };
-    const close = () => { nav.classList.remove('tournament-nav-open'); link.setAttribute('aria-expanded', 'false'); };
-    wrapper.addEventListener('mouseenter', open);
-    wrapper.addEventListener('mouseleave', close);
-    wrapper.addEventListener('focusin', open);
+    const open = () => {
+      // 스크롤 가능한 메뉴에서는 overflow를 바꾸지 않고 버튼 아래에 표시한다.
+      if (nav.scrollWidth > nav.clientWidth) {
+        if (submenu.showPopover && !submenu.matches(':popover-open')) {
+          submenu.popover = 'manual';
+          submenu.showPopover();
+        }
+        const rect = link.getBoundingClientRect();
+        const zoom = rect.width / link.offsetWidth || 1;
+        Object.assign(submenu.style, {position:'fixed', margin:'0',bottom:'auto', top:(rect.bottom / zoom - 2)+'px',
+          right:'auto', display:'grid', gap:'4px'});
+        const width = submenu.getBoundingClientRect().width;
+        submenu.style.left = Math.max(0, Math.min(innerWidth - width, rect.right - width)) / zoom + 'px';
+      } else {
+        submenu.style.cssText = 'min-width:max-content;display:grid;gap:4px';
+        nav.classList.add('tournament-nav-open');
+      }
+      link.setAttribute('aria-expanded','true');
+    };
+    const close = () => {
+      if (submenu.hidePopover && submenu.matches(':popover-open')) submenu.hidePopover();
+      submenu.removeAttribute('popover');
+      nav.classList.remove('tournament-nav-open');
+      submenu.style.display = 'none';
+      link.setAttribute('aria-expanded','false');
+    };
+    link.addEventListener('click', event => {
+      if (matchMedia('(hover: none)').matches) {
+        event.preventDefault();
+        open();
+      }
+    });
+    document.addEventListener('pointerdown', event => {
+      if (!wrapper.contains(event.target) && link.getAttribute('aria-expanded')==='true') close();
+    });
+    wrapper.addEventListener('mouseenter',open);
+    wrapper.addEventListener('mouseleave',() => {
+      if (!matchMedia('(hover: none)').matches) close();
+    });
+    wrapper.addEventListener('focusin',() => {
+      if(link.getAttribute('aria-expanded')!=='true') open();
+    });
     wrapper.addEventListener('focusout', () => window.setTimeout(() => {
       if (!wrapper.contains(document.activeElement)) close();
     }, 0));
-    wrapper.addEventListener('keydown', (event) => {
-      if (event.key === 'Escape') { close(); link.focus(); }
+    wrapper.addEventListener('keydown', event => {
+      if (event.key === 'Escape') { link.focus(); close(); }
     });
   }
 
@@ -102,3 +149,6 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupMenus);
   else setupMenus();
 })();
+
+
+

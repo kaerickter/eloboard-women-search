@@ -1,0 +1,219 @@
+body.dream-page{margin:0;font-family:Pretendard,"Malgun Gothic",sans-serif;color:#211c40}
+#dream,#dream *{box-sizing:border-box}
+#dream{width:min(1330px,96%);margin:24px auto 60px;line-height:1.45;letter-spacing:-.025em}
+#dream header,#match{color:white;background:radial-gradient(ellipse at 55% 120%,#ad5bf5,transparent 55%),linear-gradient(110deg,#21125b,#5834bd 57%,#291363);border-radius:20px;display:flex;align-items:center;justify-content:space-between;padding:20px 4%;position:relative;isolation:isolate;overflow:hidden}
+#dream header:before{content:"";position:absolute;inset:0;z-index:-1;background:repeating-linear-gradient(118deg,transparent 0 52px,#fff1 53px,transparent 54px 72px);mask-image:linear-gradient(90deg,transparent 12%,black 53%,transparent)}
+#dream svg{width:24%;height:150px;filter:drop-shadow(0 6px 12px #240a7d88);transform:rotate(9deg)}
+#dream h1,#dream h2,#dream p,#dream h3{margin:0;color:inherit}
+#dream h1{font-size:clamp(28px,3.2vw,46px);letter-spacing:-.07em;margin:4px 0}
+#dream small{font-size:13px;font-weight:700;color:#696482;display:block}
+#dream header small,#dream #match small{color:#e0d6ff;letter-spacing:.09em}
+#dream header p{color:#ebe7ff;letter-spacing:.05em}
+#dream .final{font-size:14px;color:#e9e6ff}
+#dream .final strong{display:block;font-size:24px;color:white;margin:5px 0}
+#dream .layout{display:grid;grid-template-columns:minmax(350px,32%) minmax(0,1fr);gap:20px;margin-top:20px;align-items:start}
+#dream section{border:1px solid #e2dff0;background:white;border-radius:18px;padding:22px;box-shadow:0 7px 20px #23185f08;scroll-margin-top:90px;outline:none}
+#dream .heading,#dream #views,#filters{display:flex;align-items:center;justify-content:space-between;gap:4px}
+#dream h2{font-size:23px}
+#dream button{font:inherit;font-weight:700;cursor:pointer;color:inherit;border:0;background:none;padding:0;letter-spacing:inherit}
+#dream button:hover{background:#f4f1ff}
+#dream button:focus-visible{outline:2px solid #7940ff;outline-offset:-3px}
+#filters{margin:16px 0 10px;scroll-margin-top:100px}
+#dream #filters button{border-radius:9px;background:#f5f4fa;padding:10px 4px;font-size:14px;flex:auto}
+#dream #filters [aria-pressed=true]{background:#6041cf;color:white}
+#schedule{position:relative;max-height:650px;overflow:auto;scrollbar-width:thin;scrollbar-color:#c6bfe4 transparent}
+#dream #schedule button{width:100%;display:grid;grid-template-columns:88px 1fr 30px;align-items:center;text-align:left;padding:13px 8px;border-bottom:1px solid #edeaf4;min-height:72px;font-size:15px}
+#schedule b{text-align:center;color:#7854ce;font-size:13px}
+#dream #schedule [aria-pressed=true],#dream .tree [aria-pressed=true]{background:#f1edff;box-shadow:inset 0 0 0 1.5px #8064eb;color:#4b2abb;border-radius:10px}
+#dream #match{flex-direction:column;background:radial-gradient(ellipse at 0 110%,#5832ca,transparent 65%),radial-gradient(ellipse at 100% 120%,#a92787,transparent 55%),#20154e;border-radius:13px;font-size:13px}
+#dream #match h2{display:flex;justify-content:center;align-items:center;width:100%;font-size:clamp(21px,2.35vw,36px);gap:5%;margin:7px 0;text-align:center;word-break:keep-all}
+#match span{flex:1}
+#match em{color:#dccaff;font-size:.65em}
+#dream #views{justify-content:start;gap:24px;border-bottom:1px solid #eae6f4;margin:6px 0 12px}
+#dream #views button{padding:15px 0;color:#706e82;border-bottom:3px solid transparent}
+#dream #views [aria-pressed=true]{color:#593bc6;border-color:#6346de}
+#dream .set,#dream .columns{display:grid;grid-template-columns:13% 25% 24% 25% 13%;align-items:center;text-align:center;padding:8px 0;border-bottom:1px solid #efedf6;min-height:56px}
+#dream .columns{color:#696380;font-size:14px;background:#f9f8fd;min-height:36px;font-weight:700}
+#dream .set strong{font-size:18px}
+#dream .set i{display:inline-block;font:800 12px/20px Arial;width:20px;background:#f0e5ff;color:#762ba4;border-radius:5px;vertical-align:middle}
+#dream i.P{background:#fff0c7;color:#875200}
+#dream i.T{background:#dcefff;color:#1261a7}
+#dream .bar{height:4px;width:76%;margin:4px auto;border-radius:5px;background:linear-gradient(90deg,#6348e0 var(--share),#e654a4 var(--share))}
+#dream #content p{color:#68627e;font-size:14px;margin-top:15px}
+#dream h3{margin:20px 0 10px}
+#dream h3 span{font-size:14px;color:#6b6484}
+#dream .tree{display:grid;grid-template-columns:46% 46%;justify-content:space-between;align-items:center}
+#dream .tree button,#dream .bye{display:grid;gap:4px;border:1px solid #e1ddef;width:100%;border-radius:10px;padding:12px 2px;text-align:center;position:relative}
+#dream .tree>div{display:grid;gap:10px;position:relative}
+#dream .tree>div:after{content:"";position:absolute;left:100%;width:8%;top:25%;bottom:25%;border:solid #baafe3;border-width:2px 2px 2px 0}
+#dream .tree>button:before{content:"";position:absolute;right:100%;width:9%;top:50%;border-top:2px solid #baafe3}
+#dream .notice{padding:40px 10px;text-align:center}
+#dream .jump{color:#5539bc;display:block;margin:0 auto 20px}
+#details>a{display:none}
+@media(max-width:900px){
+ #dream{margin-top:10px}
+ #dream .layout{grid-template-columns:100%;gap:12px;margin-top:12px}
+ #dream header{flex-wrap:wrap;padding:20px}
+ #dream svg{height:85px;width:22%}
+ #dream .final{width:100%;border-top:1px solid #ffffff44;margin-top:14px;padding-top:10px;font-size:12px}
+ #dream .final strong{font-size:17px;display:inline-block;margin-right:12px}
+ #dream .final small{display:none}
+ #dream section{padding:14px}
+ #schedule{max-height:216px}
+ #details>a{display:block;text-align:center;margin-top:20px;color:#5235bd}
+}
+@media(max-width:540px){
+ #dream header small{font-size:10px}
+ #dream h1{font-size:6.1vw}
+ #dream header p,#dream #views button,#dream .tree{font-size:14px}
+ #dream section{padding:10px}
+ #dream .set strong,#dream .set b{font-size:13px}
+ #dream .set i{font-size:10px;width:14px;line-height:16px}
+ #dream small,#dream .columns,#dream #content p{font-size:11px}
+ #dream .set,#dream .columns{grid-template-columns:10% 25% 22% 25% 18%}
+ #dream #schedule button{font-size:14px;grid-template-columns:75px 1fr 28px}
+ #dream #match small{letter-spacing:0}
+}
+@media(min-width:901px){html:has(body.dream-page){zoom:100%}html:has(body.dream-page) .site-nav{zoom:90%}}
+/* 공통 테마의 기본 버튼 색상은 이 페이지 안에서만 해제 */
+#dream button{background:transparent!important;color:inherit!important;border-color:#e1ddef!important;border-radius:0!important;box-shadow:none!important}
+#dream button:hover{background:#f5f2ff!important}
+#dream #filters button,#dream .tree button{background:#f5f4fa!important;border-radius:9px!important}
+#dream #filters [aria-pressed=true]{background:#6041cf!important;color:white!important}
+#dream #schedule [aria-pressed=true],#dream .tree [aria-pressed=true]{background:#f1edff!important;box-shadow:inset 0 0 0 1.5px #8064eb!important;color:#4b2abb!important;border-radius:10px!important}
+#dream #views button{color:#706e82!important;border-color:transparent!important}
+#dream #views [aria-pressed=true]{color:#593bc6!important;border-color:#6346de!important}
+#dream .jump{color:#5539bc!important}
+@media(max-width:540px){#dream .final strong{display:block}}
+
+#dream .tools,#dream .routes,#dream .switch,#dream .attach{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:12px 0}
+#dream .mode{padding:10px 16px;background:white;border-radius:12px}
+#dream #status{color:#625881;font-size:14px}
+#dream .mode button,#dream #form .tools button:last-child{margin-left:auto}
+#dream .tools button,#dream .switch button,#dream .routes button{border-radius:9px!important;padding:10px 16px;color:#5133ab!important;background:#ede9ff!important;font-size:15px}
+#dream .primary,#dream .switch [aria-pressed=true]{background:#5636c7!important;color:white!important}
+#dream button.finish{background:#222043!important;color:white!important;margin-left:auto}
+#dream button:hover{filter:brightness(.93)}
+#dream #board{scroll-margin-top:80px;background:#2c166d;border-radius:20px;padding:12px;box-shadow:0 8px 26px #32156a21}
+#dream .switch{justify-content:center;margin:2px 0 14px}
+#dream .switch button{background:transparent!important;color:#e3d9ff!important;font-size:17px}
+#dream .switch [aria-pressed=true]{color:#361067!important;background:#fff!important;box-shadow:0 0 14px #bc67ff!important}
+.arena,.branch,.duo,.teams{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.arena{background:radial-gradient(ellipse at 50% 110%,#f6cafa,transparent 63%),repeating-linear-gradient(90deg,#ede6ff 0 7%,#e7ddff 7% 14%);border-radius:14px;padding:16px}
+.arena.single{grid-template-columns:minmax(0,680px);justify-content:center}
+.group{position:relative;text-align:center;padding:0 3%}
+.group+.group{border-left:1px solid #8c72c855}
+#dream .group h3{position:absolute;top:0;left:3%;color:#5425a5;font-size:22px}
+.medal{font-size:13px;font-weight:700;color:#67439d;margin-bottom:10px}
+.medal strong{display:block;font-size:20px;color:#36155c}
+#dream .node,.free{display:block;width:100%;padding:7px 12px 10px;background:linear-gradient(115deg,#36226f,#5a34ba)!important;color:white!important;border-radius:10px!important;box-shadow:0 3px 0 #321965!important;overflow-wrap:anywhere}
+#dream .group>.node{max-width:49%;margin:auto}
+#dream .node[aria-pressed=true]{outline:3px solid #ee66bb;outline-offset:1px}
+#dream .node small{color:#dfd5ff;font-size:13px;margin-bottom:4px}
+#dream .node span{display:flex;justify-content:space-between;text-align:left;border-top:1px solid #ffffff30;padding:3px 0;font-size:16px}
+#dream .victor,#dream .winner{color:#ffde80}
+#dream .won{color:#117351!important;background:#dbf9eb!important;border-radius:8px!important}
+.branch{position:relative;padding-top:32px;gap:6%;align-items:center}
+.branch:before,.branch:after{content:'';position:absolute;border:2px solid #6749a4}
+.branch:before{width:53%;left:23.5%;top:16px;height:16px;border-bottom:0}
+.branch:after{height:16px;left:50%;top:1px;border-width:0 0 0 2px}
+#dream .free{padding:23px 4px;font-size:18px;font-weight:800;color:#422286!important;background:#fff9!important;box-shadow:none!important;border:1px dashed #7e5bc2}
+.cross{font-size:13px;margin:12px auto;color:#462577;font-weight:700}
+#dream .dates{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:12px}
+#dream .dates button{background:#ffffff12!important;color:#ede9ff!important;border-radius:10px!important;font-size:14px;padding:12px 5px;overflow-wrap:anywhere}
+#dream .dates button[aria-pressed=true]{background:#6137c7!important}
+#dream .dates small{color:#d6c8ff}
+#dream .dates b{display:block;color:white;margin:4px}
+#dream .pick{font-size:17px;padding:12px 1px;border-radius:8px!important}
+#dream .pick:hover{background:#eee9ff!important}
+.avatar{height:30px;width:30px;border-radius:50%;vertical-align:middle;margin-right:5px;object-fit:cover}
+#dream .set,#dream .columns,#dream #schedule span{overflow-wrap:anywhere}
+#dream .tip{margin:6px 0 12px!important}
+#dream #form{scroll-margin-top:84px}
+#dream #form>.tools:first-child{position:sticky;top:72px;background:white;padding:7px 0;z-index:2}
+#dream .line{padding:12px;border-radius:12px;background:#f6f4ff;margin-top:10px}
+.line>div{display:grid;grid-template-columns:minmax(0,1fr) 90px 90px;align-items:center;gap:8px;margin:5px 0}
+.line>div:first-child{grid-template-columns:65px 25% minmax(0,1fr)}
+#dream input,#dream select{font:inherit;width:100%;min-width:0;padding:8px;border-radius:7px;background:white;border:1px solid #d8d3e7;color:#211c40}
+#dream .attach{font-size:14px;font-weight:700}
+#dream #file{width:min(100%,340px)}
+.photo{display:flex;gap:12px;align-items:center;margin:10px 0;color:#5636c7}
+.photo img{width:40%;max-height:160px;object-fit:contain}
+@media(max-width:940px){.arena{grid-template-columns:100%;gap:24px}.group+.group{border:0}#dream .dates{display:flex;overflow:auto}#dream .dates button{min-width:155px}#dream .avatar{display:none}}
+@media(max-width:600px){#dream #board{padding:6px}#dream .switch{gap:2px;margin-bottom:7px}#dream .switch button{font-size:13px;padding:10px 7px}.arena{padding:10px 5px}.group{padding:0 1%}#dream .node{padding:6px}#dream .node span,#dream .pick{font-size:13px}#dream .node small,#dream .medal{font-size:11px}#dream .group h3{font-size:15px;left:0}#dream .duo{padding-top:15px}#dream .tools button{padding:9px 10px;font-size:13px}#dream #status{font-size:12px}.line>div{grid-template-columns:minmax(0,1fr) 72px 60px}#dream .line{padding:6px}#dream .set button{overflow-wrap:anywhere}#dream .mode{padding:8px}#dream .mode button{margin:0}#dream .mode span{order:3;width:100%}}
+#dream .decision{background:#f4f0ff;padding:16px;border:1px solid #c4b4ff;border-radius:12px;margin:10px auto;font-size:15px;font-weight:700}
+#dream .decision .tools{margin-bottom:0}
+#dream .node.advanced{outline:4px solid #feae2c;outline-offset:3px}
+#dream .advanced:before{content:"진출 팀 반영 완료";display:block;color:#ffdc85;font-weight:800;margin-bottom:5px;font-size:14px}
+#dream .photo{background:#f7f6ff;padding:10px;border-radius:10px;margin-bottom:14px}
+#dream #board .node:hover{background:linear-gradient(115deg,#41298a,#6946c5)!important;color:white!important}
+#reader:not(:empty){background:#f4f2ff;padding:14px;border-radius:12px;margin:12px 0}
+#dream #reader p{margin:6px 0 12px}
+#dream .readrow{display:flex;align-items:center;gap:12px;border-bottom:1px solid #e0dfeb;background:white;padding:10px;font-size:15px}
+#dream .readrow.warn{background:#fff7e6}
+#dream .readrow input{appearance:auto;accent-color:#5b38c6;width:19px;height:19px;min-width:19px}
+#dream .readrow>small{color:#965312;margin-left:auto}
+#dream .readrow b{white-space:nowrap}
+#dream #again{color:#5831bf!important;padding:9px;text-decoration:underline}
+#dream .line.scanned{outline:2px solid #9b89eb}
+#lines{scroll-margin-top:160px}
+@media(max-width:600px){#dream .readrow{font-size:12px;gap:5px;padding:9px 3px}#dream .readrow>small{max-width:45px}#dream #reader{padding:8px}}
+#dream .setNote,#dream .orderHint{background:#fff3d9;color:#79450e;font-size:14px;padding:10px 12px;border-radius:9px;font-weight:700;overflow-wrap:anywhere}
+#dream .orderHint{background:#f0edff;color:#513cad;margin-bottom:10px}
+#dream .absent{color:#b63935}
+#dream .line>.options{grid-template-columns:70px 1fr 1.6fr}
+#dream .line>.players{display:block}
+.players>div{display:grid;grid-template-columns:minmax(0,1fr) 85px 75px 65px;gap:6px;align-items:center;margin:6px 0}
+.players>div:first-child{grid-template-columns:1fr 2fr}
+#dream .players label{display:flex;align-items:center;gap:3px;font-size:14px;white-space:nowrap}
+#dream .players .out{appearance:auto;width:16px;height:16px;accent-color:#b13943}
+#dream .players div:has(.out:checked){background:#ffe9e5;border-radius:7px}
+#dream .line .pinArea{margin:10px 0;padding:12px;background:#e7f7f0;border:1px solid #bde1d2;border-radius:10px;box-shadow:none}
+#dream .pinArea[hidden]{display:none!important}
+#dream .line .kind:has(option[value=pending]:checked){background:#fff3d9;color:#79450e}
+#dream #form>.tools:first-child{top:70px;z-index:3}
+@media(max-width:600px){
+ #dream .line>.options{grid-template-columns:48px 1fr 1.6fr;gap:4px;font-size:13px}
+ #dream .line input,#dream .line select{padding:8px 3px;font-size:13px}
+ #dream .players>div:not(:first-child){grid-template-columns:minmax(0,1fr) 55px 46px 48px;gap:3px}
+ #dream .players label{font-size:12px}
+ #dream .line .pinArea{padding:5px}
+ #dream .players .out{padding:0;margin:0}
+ #dream .line{min-width:0}
+}
+/* 엔트리 편집 영역 */
+#dream #form{container-type:inline-size}
+#dream #form>.tools{gap:6px;margin:4px 0;padding:4px 0}
+#dream #form h3{margin:0 auto 0 0;font-size:17px}
+#dream #form .tools button{font-size:13px;padding:7px 12px}
+#dream #form>.tools:first-child button{margin-left:0}
+#dream #form .attach{margin:4px 0 7px;font-size:13px;gap:6px}
+#dream #form #file{font-size:12px;padding:3px;width:min(78%,290px)}
+#dream #form .photo{margin:4px 0;font-size:13px;padding:4px}
+#dream #form .photo img{width:90px;max-height:52px}
+#dream #form .line{display:grid;grid-template-columns:minmax(264px,39%) minmax(0,1fr);gap:4px 10px;padding:6px 8px;margin:5px 0;border-radius:8px}
+#dream #form .line>.baseFields{display:contents}
+#dream #form .line .options{grid-area:1/1;grid-template-columns:46px 82px minmax(0,1fr);font-size:13px;margin:0;gap:4px}
+#dream #form .players>div{margin:0;gap:4px;min-width:0}
+#dream #form .players>div:first-child{grid-template-columns:1fr 2fr}
+#dream #form .baseFields>div:first-child{grid-area:2/1}
+#dream #form .players>div:not(:first-child){grid-template-columns:minmax(46px,17%) minmax(0,1fr) 60px 56px 52px}
+#dream #form .baseFields>div:nth-child(2){grid-area:1/2}
+#dream #form .baseFields>div:nth-child(3){grid-area:2/2}
+#dream #form .line input:not(.out),#dream #form .line select,#dream #form .teams input{font:inherit;font-size:13px;min-height:0;height:29px;padding:2px 5px;border-radius:5px}
+#dream #form .line .out{width:14px;height:14px;margin:0}
+#dream #form .players label,#dream #form .sideLabel{font-size:12px}
+#dream #form .sideLabel{color:#534583;font-weight:bold;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;text-align:center}
+#dream #form .line .pinArea{grid-column:1/-1;padding:5px 8px;margin:0;font-size:13px}
+#dream #form .pinFields{display:grid;gap:4px}
+@container (max-width:655px){
+ #dream #form .line{grid-template-columns:100%;padding:6px;gap:4px}
+ #dream #form .baseFields>div:nth-child(2){grid-area:3/1}
+ #dream #form .baseFields>div:nth-child(3){grid-area:4/1}
+ #dream #form .players>div:not(:first-child){grid-template-columns:43px minmax(0,1fr) 55px 43px 44px}
+ #dream #form .line input:not(.out),#dream #form .line select{padding:2px;height:31px}
+ #dream #form .line .pinArea{padding:4px}
+}
+#dream #form .line input[data-k="map"],#dream .set>small:last-child{background:#fff1b8!important;border-color:#ebca61!important;color:#684600!important;font-weight:700}
+#dream .set>small:last-child{border-radius:6px;padding:5px 1px}
+#login{padding:24px;border:none;border-radius:16px;color:#231b47}#login::backdrop{background:#16112c88}#login input{display:block;margin:10px 0;padding:8px}#login button{padding:8px 16px}#login #error{color:#9e304f}
