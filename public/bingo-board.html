@@ -1494,7 +1494,7 @@
   </dialog>
 
   <script src="/socket.io/socket.io.js"></script>
-  <script src="./collaboration.js"></script>
+  <script src="./collaboration.js?v=bingo-room-isolation-1"></script>
   <script>
     const state = {
       size: 4,
@@ -1565,7 +1565,13 @@
     const targetStartButton = document.getElementById("targetStartButton");
     const timerStatus = document.getElementById("timerStatus");
     const timeUpEffect = document.getElementById("timeUpEffect");
-    const channel = "BroadcastChannel" in window ? new BroadcastChannel("broadcast-bingo") : null;
+    const initialRoomCode = (new URL(location.href).searchParams.get("room") || sessionStorage.getItem("eloboard.collaboration.room.bingo") || "").trim().toUpperCase();
+    const localBoardId = window.name.startsWith("bingoBroadcast_") ? window.name.slice(15) : Math.random().toString(36).slice(2);
+    const channel = "BroadcastChannel" in window ? new BroadcastChannel("broadcast-bingo-" + localBoardId) : null;
+    const roomKeyFor = key => {
+      const code = realtimeRoom?.code || initialRoomCode;
+      return code ? key + ":" + code : key;
+    };
     let syncing = false;
     let realtimeRoom = null;
     let activeTeam = 1;
@@ -1582,12 +1588,12 @@
     let timerFinishedAt = null;
     let lastHandledFinish = "";
 
-    const saved = localStorage.getItem("broadcast-bingo-state");
+    const saved = localStorage.getItem(roomKeyFor("broadcast-bingo-state"));
     if (saved) {
       try {
         Object.assign(state, JSON.parse(saved));
       } catch {
-        localStorage.removeItem("broadcast-bingo-state");
+        // 손상된 저장본은 다른 방에 적용하지 않는다.
       }
     }
 
@@ -1682,8 +1688,8 @@
 
     function save() {
       syncLegacyBoardFields();
-      localStorage.setItem("broadcast-bingo-state", JSON.stringify(state));
-      if (!syncing && channel) {
+      localStorage.setItem(roomKeyFor("broadcast-bingo-state"), JSON.stringify(state));
+      if (!syncing && channel && !realtimeRoom?.code && !initialRoomCode) {
         channel.postMessage({ type: "state", state });
       }
     }
@@ -1905,6 +1911,7 @@
 
     if (channel) {
       channel.addEventListener("message", event => {
+        if (realtimeRoom?.code || initialRoomCode) return;
         if (event.data?.type === "state") {
           syncing = true;
           Object.assign(state, event.data.state);
@@ -2033,19 +2040,18 @@
     }
 
     function openBroadcastWindow() {
-      const popup = window.open("", "bingoBroadcast", "width=1100,height=900");
+      const url = new URL(location.href);
+      url.searchParams.set("broadcast", "1");
+      const popup = window.open(url.href, "bingoBroadcast_" + localBoardId, "width=1100,height=900");
       if (!popup) {
         status.textContent = "팝업이 차단되었습니다. 브라우저의 팝업 허용을 확인해 주세요.";
         return;
       }
 
-      const html = `<!doctype html>${document.documentElement.outerHTML}`;
-      popup.document.open();
-      popup.document.write(html);
-      popup.document.close();
-      popup.document.body.classList.add("broadcast-only");
-
-      const style = popup.document.createElement("style");
+    }
+    if (new URL(location.href).searchParams.get("broadcast") === "1") {
+      document.body.classList.add("broadcast-only");
+      const style = document.createElement("style");
       style.textContent = `
         .site-nav { display: none; }
         .collaboration-bar { display: none; }
@@ -2054,8 +2060,7 @@
         .broadcast { min-height: 100vh; }
         .stage { width: min(92vh, 92vw); }
       `;
-      popup.document.head.appendChild(style);
-      window.setTimeout(broadcastTimer, 250);
+      document.head.appendChild(style);
     }
 
     function clampNumber(value, min, max) {
@@ -2118,14 +2123,14 @@
     }
 
     function shareLiveTimer(timer = timerSnapshot()) {
-      realtimeRoom?.socket?.emit("bingo:timer", { timer });
+      if (realtimeRoom?.code) realtimeRoom.socket?.emit("bingo:timer", { code:realtimeRoom.code, timer });
     }
 
     function broadcastTimer() {
       if (timerSyncing) return;
       state.timer = timerSnapshot();
       save();
-      channel?.postMessage({ type: "timer", timer: state.timer });
+      if (!realtimeRoom?.code && !initialRoomCode) channel?.postMessage({ type: "timer", timer: state.timer });
       realtimeRoom?.sendSet("timer", state.timer, 0);
       shareLiveTimer(state.timer);
     }
@@ -2394,7 +2399,7 @@ const cannonBall = document.getElementById("cannonBall");
     }
 
     function saveCannonState() {
-      localStorage.setItem(cannonStorageKey, JSON.stringify({
+      localStorage.setItem(roomKeyFor(cannonStorageKey), JSON.stringify({
         count: cannonTotal(),
         duplicates: cannonDuplicates.checked,
         pool: cannonPool,
@@ -2421,7 +2426,7 @@ const cannonBall = document.getElementById("cannonBall");
 
     function restoreCannonState() {
       try {
-        const saved = JSON.parse(localStorage.getItem(cannonStorageKey) || "null");
+        const saved = JSON.parse(localStorage.getItem(roomKeyFor(cannonStorageKey)) || "null");
         const savedCount = Number.parseInt(saved?.count, 10);
         if (!Number.isInteger(savedCount) || savedCount < 3 || savedCount > 10000) return resetCannonPreview();
         cannonCount.value = String(savedCount);
@@ -2504,6 +2509,7 @@ const cannonBall = document.getElementById("cannonBall");
       applyState: (nextState, meta = {}) => {
         syncing = true;
         Object.assign(state, nextState);
+        if (meta.joined) restoreCannonState();
         normalizeModeTeamNames();
         normalizeBoards();
         RealtimeRoom.preserveFocus(render);
@@ -2514,6 +2520,7 @@ const cannonBall = document.getElementById("cannonBall");
       }
     });
     realtimeRoom.socket?.on("bingo:timer", payload => {
+      if (payload?.code && payload.code !== realtimeRoom.code) return;
       applyRemoteTimer(payload?.timer, { keepBroadcastOwner: true });
     });
 

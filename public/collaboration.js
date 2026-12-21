@@ -9,14 +9,17 @@
   }
 
   function roomFromUrl() { return new URL(location.href).searchParams.get("room")?.trim().toUpperCase() || ""; }
+  function roomStorage(feature) {
+    return feature === "bingo" ? sessionStorage : localStorage;
+  }
   function savedRoom(feature) {
-    try { return localStorage.getItem(ROOM_KEY_PREFIX + feature)?.trim().toUpperCase() || ""; }
+    try { return roomStorage(feature).getItem(ROOM_KEY_PREFIX + feature)?.trim().toUpperCase() || ""; }
     catch { return ""; }
   }
   function rememberRoom(feature, code) {
     try {
-      if (code) localStorage.setItem(ROOM_KEY_PREFIX + feature, code);
-      else localStorage.removeItem(ROOM_KEY_PREFIX + feature);
+      if (code) roomStorage(feature).setItem(ROOM_KEY_PREFIX + feature, code);
+      else roomStorage(feature).removeItem(ROOM_KEY_PREFIX + feature);
     } catch {}
   }
   function setRoomInUrl(code) {
@@ -67,7 +70,8 @@
       this.socket.on("disconnect", () => this.setStatus("연결이 끊겨 재접속 중…", false));
       this.socket.on("room:presence", payload => { this.presenceNode.textContent = `접속 ${Number(payload?.count || 1)}명`; });
       this.socket.on("room:patch", payload => {
-        if (!payload?.state || payload.clientId === clientId) return;
+        if (!payload?.state || (payload.code && payload.code !== this.code)) return;
+        if (this.feature !== "bingo" && payload.clientId === clientId) return;
         const incomingVersion = Number(payload.version || 0);
         if (incomingVersion <= this.version) return;
         this.version = incomingVersion;
@@ -75,7 +79,7 @@
         this.setStatus("다른 사용자의 변경을 반영했습니다.", true);
       });
       this.socket.on("room:snapshot", payload => {
-        if (!payload?.state) return;
+        if (!payload?.state || (payload.code && payload.code !== this.code)) return;
         const incomingVersion = Number(payload.version || 0);
         if (incomingVersion < this.version) return;
         this.version = incomingVersion;
@@ -88,6 +92,10 @@
     }
     setBusy(busy) { this.createButton.disabled = busy; this.joinButton.disabled = busy; }
     activate(result) {
+      if (this.feature === "bingo" && this.code !== result.code) {
+        for (const id of this.pending.values()) clearTimeout(id);
+        this.pending.clear();
+      }
       this.code = result.code;
       this.version = Number(result.version || 0);
       this.input.value = this.code;
@@ -136,8 +144,10 @@
     }
     increment(path, delta) { if (this.code) this.emitPatch({ path, delta, kind: "increment" }); }
     emitPatch(change) {
+      const sentCode = this.code;
       const opId = clientId + ":" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
       this.socket.emit("room:patch", { ...change, feature: this.feature, code: this.code, clientId, opId, baseVersion: this.version }, result => {
+        if (sentCode !== this.code) return;
         if (!result?.ok) return this.setStatus(result?.error || "변경 사항을 저장하지 못했습니다.", false);
         const incomingVersion = Number(result.version || this.version);
         if (incomingVersion >= this.version) {
