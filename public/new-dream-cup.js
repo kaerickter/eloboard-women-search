@@ -183,6 +183,8 @@ let pendingFinish=false,csrf='',online=false;
    const list=$('schedule'),cur=list.querySelector('[aria-pressed=true]');
    if(cur&&(cur.offsetTop<list.scrollTop||cur.offsetTop+cur.offsetHeight>list.scrollTop+list.clientHeight))list.scrollTop=cur.offsetTop-70;
  }
+ // B조 2경기 공지 상단은 씨나인, 사이트 왼쪽 팀은 DM이다.
+ function reverseCardRows(id){return id===3&&name(id,0)==='DM'&&name(id,1)==='씨나인'}
  function fillEntryPhotos(){
    const root=$('content'),source=root.querySelector('.photo img');
    if(!source||!root.querySelector('[data-card]'))return;
@@ -240,14 +242,19 @@ const modes={normal:'일반 경기',pending:'핀볼 전환 검토 중',pin:'핀�
  function entry(id,r){
    if(!r.sets.length)return `<p class="notice">${dataReady(id)||manual.includes(id)?'아직 등록된 엔트리가 없습니다.':'앞 경기의 결과를 확정하면 진출 팀이 표시됩니다.'}</p>`;
    const [a,b]=pair(id);
-   const list=r.sets.map((s,i)=>({s,i})).sort((x,y)=>(x.s.slot||Infinity)-(y.s.slot||Infinity));
+   const list=r.sets.map((s,i)=>({s,i}));
+   // Reserve fixed set numbers while keeping unassigned matchups in announcement order.
+   const fixed=new Set(r.sets.map(s=>s.slot).filter(Boolean));
+   let next=1;
+   for(const item of list){while(fixed.has(next))next++;item.order=item.s.slot||next++}
+   list.sort((x,y)=>x.order-y.order);
    const unassigned=list.some(({s})=>!s.slot&&s.mode!=='cancel');
    return (unassigned?'<div class="orderHint">순서 미정인 대진은 공지에 나온 순서로 표시합니다.</div>':'')+
    `<div class="columns"><span>순서</span><span>${a}</span><span>상대전적</span><span>${b}</span><span>맵</span></div>`+list.map(({s,i})=>{
      const m=effective(s),open=playable(s),pin=s.mode==='pin',mode=s.mode||'normal';
      const side=(v,n)=>{
        const out=n===1?m.outA:m.outB;
-       const html=(s.win===n?'✓ ':'')+(v?player(v,pin||out?-1:i*2+n-1):pin?'추첨 대기':m.a||m.b?'미정':'추첨')+(out?'<small class="absent">불참</small>':'');
+       const html=(s.win===n?'✓ ':'')+(v?player(v,pin||out?-1:i*2+(reverseCardRows(id)?2-n:n-1)):pin?'추첨 대기':m.a||m.b?'미정':'추첨')+(out?'<small class="absent">불참</small>':'');
        const cl=s.win===n?'won':'';
        return admin&&!r.done&&(open||s.win===n)?btn('win-'+i+'-'+n,html,'pick '+cl):`<strong class="${cl}">${html}</strong>`;
      };
@@ -335,7 +342,30 @@ const modes={normal:'일반 경기',pending:'핀볼 전환 검토 중',pin:'핀�
 
  const input=(k,v,label,extra='')=>`<input aria-label="${label}" placeholder="${label}" data-k="${k}" value="${esc(v)}" maxlength="20" ${extra}>`;
  const race=(k,v)=>`<select data-k="${k}" aria-label="종족">${['','Z','T','P'].map(t=>`<option value="${t}" ${v===t?'selected':''}>${t||'종족'}</option>`).join('')}</select>`;
- const learned=[["name","부전패",2.875,"Bk8xAAAAAAAAED0xBQJPT09PT09PPQBqyTsBBhISEhISEg5PKQCcyRP/si0qKioqKnHs1RkG8vL4///z8rwAhv9gAlb///////kt/4YAxv8T//jj2tra2trq/9QZA359pu7/h31hAIb/YAI6zfbC5v+gLf+GAMb/E//or56enp6ex//TGAAAAFzo9BIAHYDC/2ACCHPlU7n/AC3/hgDG/xP/sSIWFhYWFmnu0xgAAA2O//eZADn///9gAghz5VO5/wAt/4YAxv8T/+KlmZmZmZm/+tMYAANS6f//+bsaN6D/YAIIc+VTuf8ALf/lyPP/E//+/Pv7+/v7/f/TGAbs9P9rEu3+zTiG/2ACCHPlU7n/AC3//////wQ6Ojo6Ojo6Ojo6HwMG9e58AAAA1LgAhv9gAghz5VO5/wAt/+rS9f83Nzc3Nzc3Nzc3NzcSA1sZBwAAAAAAAIb/YAIIc+VTuf8ALf+GAMb/////////////////VgAXg0UAAAAAAAB76lEBCHPlU7n/AC3/hgDG/4CAgICU7v+4gICAgCsALf+GAAAAAAAAM2IbABCj8nHB/29F/4YAxv8AAAAAD9b/TAAAAAAAAC3/y4V9fX19fX19SQJA7//X7P/wX/+GAMb/AAAAAADS/zYAAAAAAAAt//z18vLy8vLy8roEVv////7WmTj/hgDG/wAAAAAA0v82AAAAAAAADUxMTExMTExMTEwqAQYSEhISDgkNTCgAmsc="],
+ const learned=[["tier","3 TIER",3.8333333333333335,"G3d2dnd3dwAAAA9gfHx8fHx8Ygd6YAAwcHp6enp6NABrd3d3WBQAAGri4uLi4uIOAAA5v+Pj4+Pj49EP47AAa9vi4uLi4msFxuLi4tvNqgw8pqSl4v/yBgAAH4iprP/vvKiSC//GAHv45qmop6ZLAt/+xqav5PGMCzo5UM3/eAAAAAUuPUL/zFE8LwP/xgB7+LM+PDs7GQDf+1g7QW/k6AAAAEzbtAQAAAAAAAAG/7IKAAAA/8YAeviMAwAAAAAA3/kJAAAFyP8AABSg/zsAAAAAAAAABv+xCAAAAP/GAHn3pDQyMikNAN/5BQAAAMb/AABg//95FAAAAAAAAAb/sAcAAAD/xgB59//p6enFPwDf+QQAAAvJ/wAAYP//9e0AAAAAAAAG/7AHAAAA/8YAeff//f398WAA3/kEAAOI9v8AABQ3N9z/eAAAAAAABv+wBgAAAP/GAHn3ojk3NzQVAN/+ycjJ6P5GAAAAAACG/bgAAAAAAAb/rwUAAAD/xgB594gDAAAAAADf//Dw9/+CBxceAAAAl/2xAAAAAAAG/68EAAAA/8YAefeHAwAAAAAA3/x0dJrplQl5glhTWOL/YgAAAAAABv+uBAAAAP/GAHn3slRTU1IyB9/5AAArwfM2zfb47Pn1yQAAAAAAAAb/rgQAAAD/xgB59//t7Ozrkxff+QAAAH3zlRTW////0gUAAAAAAAAG/64EAAAA/8YAeff//////6se3/kAAAABxv8="],
+["digit","3",0.75,"FBQaMEddc3d3d3d3dnZ1dXV2dnd3d3d3d3d3d3d3d3d3c1g9IgcAAGBgaIWjwN3i4uLi4uLi4uHi4uLi4uLi4uLi4uLi4uLi4tqre0wdEBAzMztUboiipqWlpaSkpKSkpaWmprDE2Oz///////369/TptH9LFgcHCAgLFiItOTo6Ojk5OTk5OUJMVV91mLve///////sza6PcVY8IgcAAAAAAAAAAAAAAAAAAAAAAAAfP2CAnbbP6P7p1cCsjWlEHwAAAAAAAAAAAAAAAAAAAAAAAAURHSo2YY676P/////8x5FbJg8LBwMAAAAAAAAAAAAAAAAAAAAAAAAWUInC/P///////////di0j2tSQjEgEg0JBQEAAAAAAAAAAAAAAAAAFlCJwvz////////////8+fb08vDv7uSveUQPAAAAAAAAAAAAAAAAAAURHSo2Nzc3Nzc3Nzc5ZpPA7f/////74MWrkImJAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAidLcJSvxNnu/fPp39XT0xYWFxsfIyYgFw4FAAAAAAAAAAAAAAAAAAIrVX6nwdHh8f3x5drOysp3d3l+g4eMhHltYlpYVlVTU1NTU1NVV1ldgqfM8f/////62bmZeXBwycnM1t/p8vb4+/39+fXx7Ozs7Ozu8/f7//z69/Tt5NrQwZRnOg0AAAUFET5qlsPU4Oz4//////////////////7y5tnNrIBTJgAAAAAAAAA="],
+["tier","4 TIER",3.9166666666666665,"AAAAAC14MQAAAAB8fHx8fHx8XTJ7HQBeenp6enpmAC9ud3dwNgAAAAAAAAqr4gsAAAAP4+Pj4+Pj461d4zYAzuLi4uLiwQxo2+Li4NTINQAAAABp7ZgAAAAAB6ipyP/prqiAaf89AOz2xqiopo0FePjjpqbJ/7wOAAAzyuAyAAAAAAA8PYD6vkc8LWn/PQDs5HM8PDsxAHj4rTs7Vcf/PQAOh/qPBAAAAAAAAABV9Z4NAABp/z0A69c+AAAAAAB3+IQAAACL/W4BNM7eKx4rAAAAAAAAVfWcDQAAaf89AOrfZDIyMhoAdveDAAAAgvl6BnL6XgCRyQEAAAAAAFX1mw0AAGn/PQDq//Xp6el9AHb3gwAABIf5XRX0uSUA2NwIAAAAAABV9ZsNAABp/z0A6v/+/f39vAB294MAATfJ/xy8/71eV/TvfC4AAAAAVPSbDQAAaf89AOreZjc3NykAdvfkyMnV9JgK9//ozMz9+9tsAgAAAFT0mQ0AAGn/PQDq1jwAAAAAAHb3//Dz/8o/Are3tra2/PnNYAIAAABU9JgMAABp/z0A6tU7AAAAAAB29790er3WMABHR0ZGRvjsZCUAAAAAVPSYDAAAaf89AOrkfVNTU0kSdvd+AAZn8ngGAAAAAAD13QMAAAAAAFT0mAwAAGn/PQDq//bs7OzRN3X3fgAANMrgIQAAAAAA9d0DAAAAAABU9JgMAABp/z0A6v//////50h1934AAACP/1s="],
+["digit","4",0.8333333333333334,"AAAAAAAAAAAAAAAAAAAAAAAABxUkMkFRYnJyYlFBMiQVBwAAAAAAAAAAAAAAAAAAAAAAAAAAAgYKDihai7zW2t3hyJJdJwsIBQIAAAAAAAAAAAAAAAAAAAAAAAAAABVAa5a2y+D18te8oYFcNxIAAAAAAAAAAAAAAAAAAAAAAAAAAA8sSWaGqcvu+vDm3MKXbEEnHBEGAAAAAAAAAAAAAAAAAAAAAAYTIC1Me6ra8/f6/e3KpoNjRyoOAAAAAAAAAAAAAAAAAAAAAAEEBwkeRm2Vs8nf9Pjr3c+vfUsZBAwTGyEmKy8rHxMGAAAAAAAAAAAIGCg4WIe35/369/TUmFseAAAAABM5XoShtsrfzJJYHgEBAAAAAAAAHlqW0vL2+f3rw5tzUzwkDAAAAAAcVI3F5Ozz+t+jZyoLCAUCAAC1tb/R4/b/////7MehfGdiXllXV1dXbJS95vr8/f7x1LeahXlsYFpa9vb3+vz+//////ns39LMzMzMzMzMzNLf7Pn/////+/Tt5t/a1c/Nzbe3t7e3t7e3tra2tra2tra2tra2tra/0eT2//////rw5tzTy8O7t7dHR0dHR0dHR0dGRkZGRkZGRkZGRkZGXYu66P/////tyqeDbGJXTUdHAAAAAAAAAAAAAAAAAAAAAAAAAAAAACBgn9//////4KFjJAQDAgEAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAgYJ/f/////+ChYyQEAwIBAAA="],
+["tier","5 TIER",3.9166666666666665,"AB93d3d3ahAAAAB3enx8fHx8XyZtHQAnenp6enpqES9wd3dwNgAAAARZ4uLi4tBEAAAN4uPj4+Pj461U2UQBdOLi4uLizkJo2+Li4NTINQAIiPjCpqaYJQAABqioyP/prqiAYfZNAYf/16ioqJQkePjjpqbJ/7wOCpjbZjo7NQYAAAA8PID6vkc8LWH2SgGF/J88PDwyBnj4rTs7Vcf/PQynwSwAAAAAAAAAAABV9Z4NAABg9kcBhPl+AAAAAAB3+IUAAACL/W4QzM9ZNzIPAAAAAAAAVfWdDQAAX/VGAYL6lzIyMikAdveFAAAAgvl6FOj9/f/qUQcAAAAAAFX1nQ0AAF/1RgGC//Xp6enDAHb3gwAABIf5Wg2r6en6/eRdAAAAAABU9JsNAABf9UQBf//+/f391AB294EAATfJ/xwDJDIyNqP8nwAAAAAAVPSbDQAAX/VCAH/6mDc3Ny4AdvfkyMnV9JgKAAAAAAAx/7ECAAAAAFT0mQ0AAF/1QQB/+HwAAAAAAHb3//Dz/8o/AghAAAAAJv+wAgAAAABU9JgMAABf9UAAfvh8AAAAAAB298B0er3WMAA1rltWWYv5lAAAAAAAVPSYDAAAX/VAAH37p1NTU00hdveAAAZn8ngGYu3/8/v/0E0AAAAAAFT0mAwAAF/1QAB9//bs7OzgaXb3fgAANMrgIgyq/////14AAAAAAABU9JgMAABf9T4Aff//////+5d1934AAACP/10="],
+["digit","5",0.75,"AAAAAAAAABYxTGd3d3d3d3d3d3d3d3d3d3d3d3d3d3d3c15IMx0XFwAAAwwVHidMdZ/I4uLi4uLi4uLi4uLi4uLi4uLi4uLi4t3ApIdqYmIAAAYbMEVafKDF6f769/Pw4M++raWlpaampqampqanp6ejinBXPTY2AAAHITtVb46tzOz45dPArpR6YEY5Ojo6Ozs7Ozs7Ozs7Oi4jGAwJCQAACCdFZIKeudTv89Ozk3RaQCYNAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw2X4mzx9fm9vXcw6uSfWlVQTc3Nzc3NTQzMi0mHhcRDQkFAQAAAAAOQXOm2Obs8/n9/f39/f39/f39/v7///r18OvVtpZ3WUc0Ig8KCgAACStNbpCluMrd6enp6enp6enp6/D1+v///v79/Pn39e7WvqaNh4cAAAIJEBcdIiYrLzIyMjIyMjIyMjIzNDY4UWuEnbPH2+7++fTu6efnAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAQwYIy9PfavZ/////////wAABRktQFRHMyAMAAAAAAAAAAAAAAAAAAAJEhskRXWm1v////////8nJzFWe6DFtp2EaltbW1tbWVdVU1NVV1lcZ3J+iZ220Or99Ovi2dfXVlZff6DA4evx9vz///////v38+7u8/f7///////79O3m3MKpkHdwcAAACShIZ4eiu9Xv////////////////////////68qpiGlQOB8HAAA="],
+["tier","8 TIER",3.9166666666666665,"AAAlandZAAAAAAB6enx8fHx8XwtSMgIOenp6enp1PA1cd3dwPgkAAAE/0N/i271RAAAA4uPj4+Pj47EzroIGKuLi4uLi34czu+Li4NbKZgYPwemHW6P6lgAAAKiovvH/saiCNseXBy7/16ioqKJcPNT/pqa88dIcHP+2IgA49sIeAAA8PGLV+FA8LTHGlwcr/6U8PDw4HDzU9Ts7TK74bx7/nAsAAPPMLwAAAAArwPAaAAAwxpUHKf+JAAAAAAA71OoAAABh6coT48NMMjb8qhMAAAAAK8DwGgAAL8WTByj/oDIyMikAOtPqAAAARNzmB4D/8en+8GUAAAAAACq/8BoAAC/Fkwcl//Xp6enDADnS6gAAAlfkyQqT//79//eIAAAAAAApvvAaAAAvxZEHI//+/f391QM40eoAAB2r/WcZ6Kk4Nzf90kYAAAAAKb7uGgAALsSRByP/ojc3Ny4BONH7yMjP774eWvuIAQAArvFsAAAAACm97hoAAC7EkQci/4kAAAAAADjR//Dz/+xgBG38iQAAAJz3dgAAAAAovO4aAAAuxJAHIf+JAAAAAAA40fN0drHwSwJE/7dCKVDQ4lQAAAAAKLzuGgAALsSQByD/r1NTU1I2ONHoAABK45oKEtT4yJHm9JoRAAAAACi87hoAAC7EkAce//bs7OzsmzjR6AAAF6P8OAA14P///8obAAAAAAAovO4aAAAuxJAHHv///////6k20OgAAABx8bI="],
+["digit","8",0.8333333333333334,"AAAAAAAAAAAAAAsgNUpZYmpzd3d3d3NrZFxNNyELAAAAAAAAAAAAAAAAAgUJDCVUg7HLz9TY293f4eLi4uLh397c2dTPy76plYBnSiwPAAAAABVAapW1yt/0+ezf076ihWlbW1tbZHeKnbHI3vT68ejevohSGwAABwcmZKLg/////+rAl21NNyELAAAAAAcWJTNSgK/d9vj7/ua1hFM7OwgIJ2Wj4P/////jqnE5GRILBAAAAAAAAAAAHluX0/P3+v3rwplwXFwAABtSiL7e6PH67suph21cSzoyMjIyMjM1NlCCtOb89vDqz55tPSQkAAAKHzNIaJO+6f/////89/Hr6enp6evx9/z/////8te8oYFcNxIAAAAADilEX3+kyO3///////7+/f39/f39/v7///////jq282tfEoZAAAGBiFXjsXk7PP75rWEUzo5ODc3Nzc3Nzc3N1CCtOb++/j15syxlomJSkphjrvo/fn18dKWWyACAQEAAAAAAAAAAAAUPGWNrcTc8/nu49jT019fc5vD6/369/TVmFseAAAAAAAAAAAAAAAAEjVYe5q31PH89vDq5+cyMkx/suX/////68KZcFZMQTcxLisoLDdBTGB+nLrQ3ev49N3Gr6OjAAAZS32vztjj7vX4+/703cewopyVj5ivx97s8PP39Org1ruPYjYgIAAAAAAAABlLfa/P3er4/////////////////PXu58ydbj8iGA8FAAA="],
+["name","방태수 Z",3.875,"Tw4AAE8AdLQJAxESEgwATwB+pgAAAAAArB4AAAAAAAAMEhISEhISCP9PKjD/AJPnFCzy//+tAv8An9IAAAAAGv9LAAAAAAAArP///////3X/4Nrr/wCT71kz8rOkbwH/AJ/SAAAAAKP/LgAAAAAAAG+kpKSn6v1i/5aAnP8Ak//rTvEqAAAA/wCf0gAAADD1/8BcAAAAAAAAAAAADeLmH/8tABT/AJP/5UjxKgAAAP8An9IAAEbG/3f/5pQNAAAAAAAAAJr/SwD/q5mw/wCT7D4w8YAxHAD/yOvSAMjg/1kJOdb6zAAAAAAAADb5sgAA//v7/f8Ak+cULPH48YsA////0gD//4MDAAAOzoYAAAAAAACN+08AAAAABA0MBInWEyzx8O2IAP/S7tIAOgoAAAAAAAAAAAAAAAAS/9sAAAAPN2fIuGc+GAAs8SoAAAD/AJ/SCjc3Nzc3Nzc3NwAAAAAS+ekAAAAAiP/furrT/5wHLPEqAAAA/wCf0i3///////////8AAAAAaf55AAAAAP+9Uh8fQ8nvKizxQRs0Av8An9IWgICAvf+egICAAAAAAMj/HwAAAAD/0EMDACrI8jIs8cO3yQb/AJ/SAAAAAFD/FgAAAAAAAG7//6SkpKSJe//fycjW+rkJLPH/668D/wCf0gAAAAA5/wAAAAAAAACr////////1QYkjsfHpysMAAMREhALAEwAfaQAAAAAOf8AAAAAAAAADBISEhISEg8="],
+["name","임진묵 T",3.875,"BSRMTA8AAMdSADtMTExMTAB9pAAVTExMTExMTDAAAAAMEhISEhISD23/3/bdFAD/fQC88v3/8vIAn9IARv/n1tbW1v/WAAAAq////////9P/xkSJ9JUA/30AYX3c/4F9AJ/SAEb/aygoKCjs1gAAAG6kpN76rKSI/0YAAL35AP99AAAAxf8GAACf0gBG/1seHh4e5NYAAAAAAACV7gwAAP9yAADa+AD/ewAAG+r/pgAAn9IARv/Xubm5uv/WAAAAAAAAhuwAAADd6bbF/2IA/3sAAI/88v94AJ/SABxlZWVlZWVlSQAAAAAAAIbsAAAAQfX9/6kEAP97ALj55xH4+FKf0gA4Ozs7Ozs7OzkRAAAAAACG7AAAAAQOIhIODg7DTwC70RMAAMQAn9IA+/v7+///+/v7kgAAAAAAhuwAAAA50NDQ0NDQ0FgAJA0CAAAAAJ/SAJmZmZn89pmZmToAAAAAAIbsAAAARv/Jubm5uf97ABCBEAAAAACSwQAZW1tb9elbW1sAAAAAAACG7AAAAEb/NB4eHh7/ewAu/yAAAAAAPVAARv//////////AAAAAAAAhuwAAABG/0ImJiYm/3sALv+OfX19fX1qBBlbW1tbW1vd/wAAAAAAAIbsAAAARv/f1dXV1f97AC7/9PLy8vLy0Q4AAAAAAAAAyv8AAAAAAACG7AAAABRJSUlJSUlJGwADSUlJSUlJST0BAAAAAAAAAHPHAAAAAAAAChEAAAA="],
+["name","디임 P",2.9375,"DhISEhISEg0AhckcAAELPU9PQA0CAADJjwAAAAAABhISEhISEAYAAMr///////+vAKn/PQAbrP/h3//AKwAA/7YAAAAAAFb//////+R7KQLK/NGkpKSkcQCp/z0Ea/++SkW5/4sOAP+2AAAAAABW/+GqpKnV/8UlyfN2AAAAAAAAqf89DIT/SQAANe3SKwD/tgAAAAAAVv+SDQAHRMf/qMjvbgAAAAAAAKn/PQyE/1QCADfyxCUA/7YAAAAAAFb/egkAAABj6v/I724AAAAAAACp/z0CZf/ctbPV/3oHAP+2AAAAAABW/3oJAAAASt//yO9uAAAAAAAAqf89AAeR//39/50IAAD/tgAAAAAAVv96CQAAAIr9/8jvbgAAAAAAAKn/PQABCA4hRA4ODg4Ow4sAAAAAAFb/sCMSHpH/+UrI724AAAAAAACp/z0AC37Q0NDQ0NDQ0NCUAAAAAABW///////32oIJyO9uAAAAAAAAqf89ABam/8K6urq6utL/tgAAAAAAVv/Qp6SkjTYEAMj3jB8fHzhrQan/PQAWpv84Hx8fHx9A/7YAAAAAAFb/egkAAAAAAADI/+G6urrM8IOp/z0AFqb/QCgoKCgoUv+2AAAAAABW/3oJAAAAAAAAyP//////zJQlqf89ABam/9rW1tbW1uT/tgAAAAAAVv96CQAAAAAAAA4SEhISEg4JAYTHGQACK0xMTExMTExMTDYAAAAAAAYSCQEAAAAAAAA="],
+["name","빵리나 P",3.9375,"QAU6JB8qFIYtABISEhISBgDHSAAODQAAAAAZtkAAAAAAEhISEg8BAPE15cR610PWVAD//////08A/1wAybkEAAAALvR3AAAAAP/////WQwj/u+XE0f5D1pElpKSkpP9PAP9cAMm5BAAAAC70dwAAAAD/2qSk4fRC+6rlxMXzQ9b/eQAAAAD/TwD/XADJuQQAAAAu9HcAAAAA/3sAAFX/uvEv5cR21kPW/nQAAAAA/00A/1wAybkEAAAALvR3AAAAAP9dAAAAuv/7eeXEpfRD1nYWLi4uLv9MAP9cAMm5BAAAAC704psAAAD/WwAAAJP///flxPr/Q9ZRAPHx8fH/TAD/XADJuQQAAAAu9P/FAAAA/1sAAAD3/wAAAgcOBgHGSwD/9u3t7UcA/1wAybkEAAAALvTgXQAAAP+eEhKv/nAGMkuD0H1DKgEA/4cAAAAAAP9cAMm4BAAAAC70dwAAAAD/////9L8dO/Hxubm/9tgVAP+HAAAAAAD/XADJuAQAAAAu9HcAAAAA/8SkpIMNAKT/ax4eJnP/QAD/sR4eJGsy/1wAydEkHyNwRfR3AAAAAP9bAAAAAACW/2IAAAaC/1EA//K5ub3xZP9cAMn3vLq99Fv0dwAAAAD/WwAAAAAAPvXpyMjK9OAdAP/////voRX/XADJ////+pw49HcAAAAA/1sAAAAAAAMRc8fHvVoPAQASEhISEQoAx0gADhISEhIJGLU/AAAAABIGAAAAAAA="],
+["name","조은 T",3.066666666666667,"AwkJCQkJCQkJCQkIAQABBSeXx/v7wIUnBQAAAAABBgkJCQkJCQkJCU//////////////1RkAGqD/8uXk5OXy/4wPAAAAHK7///////////9B0dHR1fj/69HR0a8UAnP/6W4LAAALbun/NgAAABeP0dHT//je0dHRAAAAACPc/4AAAAAAAAS5/5kPAAAAABKd/1gBAAAAAAAABv/RPAAAAAAAAAR38P+KLQAAAAACYvnhe1JSUlKE7OQ0AAAAAAAAAAb/wCEAAAAAAA5P0v//+rpaIQAAABiSvvH////85rNoDgAAAAAAAAAG/8AhAAAAIWGK1/+diKH/8aNNCAAABDB2iImJhWYiAAAAAAAAAAAABv/AIQAAAIzp/+6YFQAYf8T/1hkkiYmJiYmJiYmJiYmJAwAAAAAAAAb/wCEAAACOzYlYGWJ2DAc5kpYRQ////////////////wYAAAAAAAAG/8AhAAAAIjgUAADC7CsAABgaAhVSUlJSUlJSUlJSUlICAAAAAAAABv/AIQAAAAAAAAAA0v82AAAAAAAAKJJNAAAAAAAAAAAAAAAAAAAAAAb/wCEAAAAzMzMzM9v/nDMzMzMGAVj0gAAAAAAAAAAAAAAAAAAAAAAG/8AhAAAA6urq6ur7//fq6urqTgJg/6A3Nzc3Nzc3NwoAAAAAAAAABv/AIQAAAP///////////////1YCYP/8+Pj4+Pj4+PhdAQAAAAAAAAb/wCEAAAA="],
+["name","정소이 Z",3.875,"TExMTExKAMdBAAAAAANrJAAAAAAACCgqCgAAdYgAAAAAEhISEhISEvLy///y8wj/UwAAAAA4/HkAAAAABob//6gAAMrWAAAAAP////////99ff/hfZBy/1MAAAAAbP9kAAAAACrt1qT/OQDK1gAAAACkpKSk3f/DABr/1A8G//9TAAAAALX/dQAAAABO/0cA1cwAytYAAAAAAAAABLH0Pgug//+dAlv/UwAAAEr//+GXAAAAaf8AAIv5AMrWAAAAAAAAAB3qyw3L+LR8+cQI/1MAADre9Tvd+5sAAK3sAAB5+QDK1gAAAAAAAADR/ygA/9ELBoL5Af9TFLfy/4oAD//7wwDSzwAAefkAytYAAAAAAABu/2sAACgABQ0ODgTtTSrt8WwGEgcLzccA0NEAAHn5AMrWAAAAAAAE1uoVAAAGMXDK0M5hMQQRiDMAU/1dAAAmAJn+AAB5+QDK1gAAAAAAZf92AAAAMO3puqS55+8qAAAAAFP9XQAAAABi/wUAmPkAytYAAAAAJ/vPAAAAAGT/YR8AHl7/ZwceHh5w/noeHhoDRv9bHOe8AMrWAAAAAKT/WwAAAABx/3QDAA54/2squbm51//aubmwJRni4Lj/LQDK1gAAAADz/7qkpKSkNO7vycjN8O8uOf//////////9DYALf//hwAAytYAAAAA/////////wMRbcXHxmURAgQSEhISEhISEhEEAAASEgcAAHOGAAAAABISEhISEhI="],
+["name","남수댕 P",3.9375,"MiwAAAAAAMkXAAAAAACsKwAAAAA+T09PADQ8F8kIAAAAEhISEhEEANbNAAAAAAD/NgcAAAAW/10AAAAAyf3z8gCpwjL/CgAAAP/////yYg7WzQAAAAAA/7lGAAAAhv9BAAAAAMnXgH0AqdN3/woAAAD/9qSk0Px21s0AAAAAAP//iQAAGOH/x2IAAADJowAAAKn4+f8KAAAA/9oAAD3l6tXdAAAKMhz/kTEANLX/dPTqnA4AyaMAAACp4sj/CgAAAP/NAAAAbv/U+sjIzNk+/ygAyNr/dggzzfzNAMnjm7G3qcZM/woAAAD/zQAAADn/1P///96zFP8dAP//pQYAAA7LjQDJ/vv96anCMv8KAAAA/80AAADB/wUSEhISEhJMCQA6FgAAAAAAAAAALTo6IAR8ji/tCQAAAP/oEhKB/8pJ/////////x0GNzc3Nzc3Nzc3AAAUN2dnZ2A6GgAAAAD//////NEzSf+wpKSktP8dHf///////////wAAlv/Rurra/aQDAAAA/+2kpJkiAEn/EQAAABf/HQ6AgICy/6eAgIAAGP+HPx8fTL/5CQAAAP/NAAAAAABJ/0EoKChI/x0AAAAAQv8rAAAAABH/qTMAADPE/woAAAD/zQAAAAAASf/e1tbW4P8dAAAAAC//FgAAAAAAnv/ZyMjZ+rECAAAA/80AAAAAABZMTExMTExMCQAAAAAv/xYAAAAAAAkmmsfHqh0LAAAAABIPAAAAAAA="],
+["name","뚜비 T",2.875,"CkxMTEwqBUxMTEwuBAAPEQcAAA0SCwBpxzgBAAAAChISEhISEhISEkz/////zUH/////0xgFzetmAAC0+pcAhv9gAgAAAJP///////////9M/92kpIRA/+akpIgQBc3rZgAAtPqXAIb/YAIAAABepKSm9vzOpKSkTP+fAAAAO/+5AAAAAAXN62YAALT6lwCG/2ACAAAAAAAABdrxbwAAAEz/nwAAADr/uQAAAAAFzfiMJiba+pcAhv9gAgAAAAAAAAXN62YAAABM/+vIyKE9//DIyKYTBc3/69XV/PqXAIb/YAIAAAAAAAAFzetmAAAATP/////NPv/////TGAXN///////6lwCG/10BAAAAAAAABc3rZgAAAAAAAAAAAAAAAAAAAAAFzetmAAC0+pcAhv9dAQAAAAAAAAXN62YAAAA3Nzc3Nzc3Nzc3NzcSBc3rZgAAtPqXAIb/XQEAAAAAAAAFzetmAAAA////////////////VAXN62YAALT6lwCG/10BAAAAAAAABc3rZgAAAICAgICT7v+4gICAgCoFzfWEHh7S+pcAhv9dAQAAAAAAAAXN62YAAAAAAAAADtb/SgAAAAAABc3/3rm5+fqXAIb/XQEAAAAAAAAFzetmAAAAAAAAAADS/zQAAAAAAAXN///////6lwCG/10BAAAAAAAABc3rZgAAAAAAAAAA0v80AAAAAAAADxISEhISEgsAacc4AQAAAAAAAAAPEQcAAAA="],
+["name","히요코 P",3.875,"AADJcAAAEMlBAAAJEk9PLxIEAAAIEhISEhISEgkAAAAAEBISEhIGACoq/9UqKST/UwAQmv/68//4WgAAdf////////9+AAAAAN7/////dg/a2v//2tQk/1MAd/+3lH+k6/MSAEqkpKSkpLH/fQAAAADe/6Skwf+I4uHh4eHbJP9TB83WGwAAAG3/dwAAAAAAAAAS/30AAAAA3f8AACmv/0ZGVUlGRCT/Uw7UrAAAAAAQ8MoAAAAAAAAAF/99AAAAANz/AAAAP/8Gqc3JXQAk/1MHzc4NAAAAI/qXAFrIyMjIyND/fQAAAADc/wAAAC3/Qvz//+gAJP9TALH87SoBevD/CgBz/////////30AAAAA3P8AAABc/6z4ADX/BCT/UwAA4f/////+aAAAAAAAAAAAIf99AAAAANz/EhJf//L+jQAA/Dwk/1MAAFP/yMjl8RcAAAAAADMdAAD/fQAAAADc/////9o3734AAPU8JP9TAABT/wAAhvEXAAAAAADshgAApFAAAAAA3P+kpKQ0AKPZE0v/HiT/UwAAaP8SAIbzJAAAHx8s8aUfHx8fAAAAANz/AAAAAABW/7LazgAk/1MlpND/saTU/LaOKLq6w/zqurq6ugAAAADc/wAAAAAAD6D//0AAJP9TOf//////////3T7///////////8AAAAA3P8AAAAAAAAKEhICAA/HQQQSEhISEhISEhAEEhISEhISEhISAAAAABASAAAAAAA="],
+["name","햄희 Z",2.9375,"Dg95/0MOBxs4DFjGVQAAAADHsT8AAAAWx2sAAAAABhISEhISEhISEtDW8v/t0W564kKj/p4PMTc3//qfNzcDHf+JAAAAAFb///////////+kpK66qaR1euxYuf6eR+P/////////EB3/iQAAAAA3pKSkpKS/9v/XASqNnoYhCHn/v+/+niNygICAgICAgAgd/4kAAAAAAAAAAAAAV/L0UQ/C7tj3vAh4/////p4AACyYpKSkWgkAHf+JAAAAAAAAAAAAI8f/fgdD84cqrf0weOhqt/6eACmz+/vb/+ZAAR3/iQAAAAAAAAAAB8L/jg4AT/6WFcr/O3jiQqP+ngCD/JgSD13oyAsd/4kAAAAAAAAAAH79uCAAABDE7/Hutwhx1D6Z8JQAg/yYEg9d6MgLHf+JAAAAAAAAAD//728AAAACGj5YNCoqOEkvN1cdACmz+/vb/+Y/AR3/iQAAAAAAACbj/Z0AAAAAC5rY2NjY2NjY2NjXawAALJikpKRaCQAd/4kAAAAAACTF/6YAAAAAABHT+auAgICAgIDe/p4EFB4eHh4eHkVSHf+JAAAAAAqC9vILAAAAAAAR0/p2JiYmJiYm0/6eMKG5ubm5ubnVuh3/iQAAAAA/3f/2pKSkpKSkEdP/5dXV1dXV1fj+nkfj///////jvTMd/4kAAAAAVv///////////wMtSUlJSUlJSUlJSR0FEBISEhISEAwBFsdrAAAAAAYSEhISEhISEhI="],
+["tier","KING",3.0833333333333335,"d3oXAAAAAChmaTERel0IAEdyMAAAAAAAFHx4CAAAAAAzanp6WgAAAOLiKgAAADyi2ZsPMuLOEgCd3KA3AAAABTbj4A4AAB6P09/i4tzBkQD//zAAACGL6sE8Bjr+6xUAs/nogx4AAAU8//wQABuN5f/UlpLM/NxN//8wABt21sdRAAU3/uoUALL4/9JcAAAFOf/8EAB64t2gXi4rWIqsPP//MBVp0dBcAAAENP7qFACy+P//szgABDj//BAaz/+ZKgAAAAAOQwD//zBX0elqAAAABDL+6hQAsvjk6P2tHgM2//wQTdz7WwAAAAAAAAAA//8/wf+dKwAAAAMw/uoUALL4f4rr7ZIJNP/8EGLh6VEAAAAAAggPBv//8Pr/214AAAACLP7oFACw+GwQf/7OUzL//BBi4bQ2AAAAABRlx03////Q6vijMQAAAir95xQAsPdpBTar9seJ//wQYOHgTQAAAAAchupr///EXmPG5X4RAAEo/ecUALD3aAQNWM313f/8ECLR+VkAAAAAHYvvcv//ahMOfOPQXgABJv3nFACw92cDABx99v///BAAtPeuOQEAACWk73H//zAAADWl9MA7ACX95xQAsPdnAwAALq7///wQAGbV/KVdWFV41e5k//8wAAAAUcn4sRgl/ecUALD3ZwMAAAAy2f/8EAAAgdDx//fz/vTIP///MAAAAABw/95vJf3nFACw92YCAAAACkz//BAAAABFv/////nKRQA="],
+["score","10",1.5,"JCQkJCQkJCQkJA8AAAAAAAAAAAAAAAoWJSxMeXlaLCYdEAQAAAAAAP////////////9pAAAAAAAAAAAAIF6Pxv//////////3657OQAAAAD/////////////aQAAAAAAAAAAPI71/P///////////////dqZIQAAAAAAAHHc+v///2kAAAAAAAABAqr/////+Yc1AAAAFsL/////5mkkAAAAAABx3Pr///9pAAAAAAAAObTm////uTsSAAAAAAQfhv////77gAAAAAAAcdz6////aQAAAAAAAFD8/////6MAAAAAAAAAAGXq+v///4YHAAAAAHHc+v///2kAAAAAAABQ/P///+aMAAAAAAAAAAAve9////+uWQAAAABy3vr///9pAAAAAAAAUPz///7iiAAAAAAAAAAAKW/d////tGYAAAAAct36////aQAAAAAAAFD8////7pMAAAAAAAAAAEWq6////6JBAAAAAHLe+v///2kAAAAAAABQ/P////+jAAAAAAAAAABq9Pz///+FBQAAAABy3vr///9pAAAAAAAAMJfd////2I4rAAAAAAhCoP////rfbwAAAAAAc9/6////aQAAAAAAAAAAkef////6qW5JSWKR4v////bQQw8AAAAAAHXh+////2kAAAAAAAAAACVoye7///////////////ysRg8AAAAAAAB14vv///9pAAAAAAAAAAAACBhLm///////////xHA2EwAAAAA="],
+["score","13",1.5294117647058822,"Yaz///////////TeUwAAAAAAABFQrP////////////////////+sYF6q///////////03lMAAAAAAAARUKz/////////////////////nkYsT3Z2doHZ////89xSAAAAAAAACCVQdnZ2dnZ2dnaQwun////qrlQNAAAAAAATuf////PbUgAAAAAAAAAAAAAAAAAAAANJk+H1///RjCgKAAAAAAAAE7n////z21IAAAAAAAAAAAAAAAAAABAvt/z//+u8UQQBAAAAAAAAABO5////89tSAAAAAAAAAAAAAAAABjmR///////FPRsLAgAAAAAAAAATuf////PbUgAAAAAAAAAAAAAAABCe6P/////////BiWkvAAAAAAAAE7n////z21IAAAAAAAAAAAAAAAAMc7vp6O78/v/////+qV0AAAAAABO5////89tSAAAAAAAAAAAAAAAAAhAcJycpLTFs8P////XtAAAAAAATuf////PbUgAAAAAAAAAAAQEAAAAAAAAAAAAARej9/////wAAAAAAE7n////03lMAAAAAAAADDTJUPyYMBAAAAAAAHGfv//////8AAAAAABO5////9N5TAAAAAAAAG37J/fHHkX52dnZ2drPi/P///9eyAAAAAAATuf////XgVAAAAAAAAC3S////////////////////78JnHQAAAAAAE7n////14VQAAAAAAAAFF0SE3/////////////fjbxkSCAA="],
+["score","9",0.8235294117647058,"AAAGCxAWHDyK2P//////////////////////6rF3TjYeEQkCAAAAAAIGQ3+10e3////////9+/np1sLI0Njm9P////////ns4LFwMBgNAQCBhLDc////////6b6TfnZuVzsfJzI9UmaBsOD////////v17+GRgUA+vv8/v///////9N8JQUDAAAAAAAAAAAACC5UfrLl////////zo9RTf/////////89e7CcB0AAAAAAAAAAAAAAAIMFjmI1/////////jv5uXq6vL5////////2pFIJx0TDAYABAcMFiE2cavX5/f/////////////U1eU0P///////////+nHpY56ZnB+jLHV8vf8/////////////////wADJkltmMPj7vn///////////////////jVs6nM7v////////////8AAAAAAw8cJSksN0lcYmFhYGBgYGBfTTwrIRcvgtX/////////////AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAw8bP4zZ////////3bGFggAAAAABBw4PCQMAAAAAAAAAAAACBQgcME6R1P////////z3869bBgAAAhgvSGiHl4p9dnZ2dnZ2dnZ2e4CIs93////////////eq3dOKQMAAAVSnt3q9////////////////////////////fn1155mQCMGAAAAAAAEOnCixej////////////////////58+KjZTgsIBUMAwAAAAAAAAA="],
+["score","17",1.5294117647058822,"/////////////6wGAAAAAAAAdeX6///////////////////////v4P////////////+sBgAAAAAAAHTj+f//////////////////////7t92dnZ2qO36////rAYAAAAAAAB04/n//fC6dnZ2dnZ2dsz//////7+FAAAAAF3d9f///6wGAAAAAAAAdOP5//rifQAAAAAAAACf//////+ADgAAAABd3fX///+sBgAAAAAAAHbl+v/75X8AAAAAAETL7f///9pwLAAAAAAAXd31////rAYAAAAAAAAAAAAAAAAAAAAAARJl+f////S3HgAAAAAAAF3d9f///6wGAAAAAAAAAAAAAAAAAAAAAAWA0/3///+hRwsAAAAAAABd3fX///+sBgAAAAAAAAAAAAAAAAAAABQ5vf////nqYwAAAAAAAAAAXd31////rAYAAAAAAAAAAAAAAAAAAABU4vX////PXiIAAAAAAAAAAF7f9v///6wGAAAAAAAAAAAAAAAAAAUshv/////7tRMAAAAAAAAAAABd3fX///+sBgAAAAAAAAAAAAAAAAATuP7/////iTAFAAAAAAAAAAAAXuD2////rAYAAAAAAAAAAAAAAAAlZNH////w0k4AAAAAAAAAAAAAAF/h9v///6wGAAAAAAAAAAAAAAAAY+v5////vDcTAAAAAAAAAAAAAABf4vb///+sBgAAAAAAAAAAAAAScMD////+7JkGAAAAAAAAAAA="],
+["name","부전패",2.875,"Bk8xAAAAAAAAED0xBQJPT09PT09PPQBqyTsBBhISEhISEg5PKQCcyRP/si0qKioqKnHs1RkG8vL4///z8rwAhv9gAlb///////kt/4YAxv8T//jj2tra2trq/9QZA359pu7/h31hAIb/YAI6zfbC5v+gLf+GAMb/E//or56enp6ex//TGAAAAFzo9BIAHYDC/2ACCHPlU7n/AC3/hgDG/xP/sSIWFhYWFmnu0xgAAA2O//eZADn///9gAghz5VO5/wAt/4YAxv8T/+KlmZmZmZm/+tMYAANS6f//+bsaN6D/YAIIc+VTuf8ALf/lyPP/E//+/Pv7+/v7/f/TGAbs9P9rEu3+zTiG/2ACCHPlU7n/AC3//////wQ6Ojo6Ojo6Ojo6HwMG9e58AAAA1LgAhv9gAghz5VO5/wAt/+rS9f83Nzc3Nzc3Nzc3NzcSA1sZBwAAAAAAAIb/YAIIc+VTuf8ALf+GAMb/////////////////VgAXg0UAAAAAAAB76lEBCHPlU7n/AC3/hgDG/4CAgICU7v+4gICAgCsALf+GAAAAAAAAM2IbABCj8nHB/29F/4YAxv8AAAAAD9b/TAAAAAAAAC3/y4V9fX19fX19SQJA7//X7P/wX/+GAMb/AAAAAADS/zYAAAAAAAAt//z18vLy8vLy8roEVv////7WmTj/hgDG/wAAAAAA0v82AAAAAAAADUxMTExMTExMTEwqAQYSEhISDgkNTCgAmsc="],
 ["name","부전승",2.875,"BkwvAAAAAAAADzsuBAJMTExMTExMOwBpxzgBAAAAAAAG/9woAAAAABP/si0qKioqKnDr0xgG8vL4///z8rwAhv9gAgAAAAAPdv/fOg8AAAAT//ji2NjY2Njp/9MYA319pe7/h31hAIb/YAIAAAk+iPL1/+WIVRkBE//or56enp6ex//TGAAAAFvn9BIAHYDC/2ACEICN1v/IcX+a5/aigBP/sSIWFhYWFmnu0xgAAAyN//eZADn///9eAiD//8RsNAAAE0p044wT/+KlmZmZmZm/+tMYAANR6f//+bsaN6D/XQEHNzcjBgAAAAAACC0QE//+/Pv7+/v7/f/TGAbs9P9rEu3+zTiG/10BTu3t7e3t7e3t7e3t7QQ3Nzc3Nzc3Nzc3HwMG9e58AAAA1LgAhv9dAU7t7e3t7e3t7e3t7e03Nzc3Nzc3Nzc3NzcSA1oZBwAAAAAAAIb/XQEAAAkhMzc3NzcxGAMA////////////////VAAXgUQAAAAAAAB76k8BABl1vfT/////7aJkB4CAgICT7v+4gICAgCoALf+GAAAAAAAAM2IbAAqB/7uCgICAgI7a/y4AAAAADtb/SgAAAAAAAC3/y4V9fX19fX19SQISrf+hGQAAAAA8z/9KAAAAAADS/zQAAAAAAAAt//z18vLy8vLy8roEA1Ty8NDIyMjI2fjaGwAAAAAA0v80AAAAAAAADUlJSUlJSUlJSUkqAQAEETKlx8fHvnwnDwE="],
 ["tier","1 SET",3.3333333333333335,"WHd3d3cAAAAAAAAAAAA+fHx8OwAAAHx6enp3d3pbW3p6end3d3d3FMvi4uLiAAAAAAAAAAC51uPj49XIABLj4uLi4uLiy8vi4uLi4uLi4mCKqM7//wAAAAAAAACG+PGWaJTfzgAU//+oqKioqIqKqKjM//+mqKYzKzxh//8AAAAAAAAA5/+ALgosZ1oAEf//PDw8PDwrKzw8YP//Ozw7CAAAD///AAAAAAAAAP//OQAAAAAAAA///wAAAAAAAAAAAA7//wAAAAAAAA///wAAAAAAAADo/5Q3LBIAAAAP//8yMjIyMgAAAAAM//8AAAAAAAAN//8AAAAAAAAAi/X//9FfEggADf//6enp6ekBAAAACv//AAAAAAAADf//AAAAAAAAAAt////78+1qAAf///39/f39BwAAAAf//wAAAAAAAAv//wAAAAAAAAAAGTc3dtX/4QYH//83Nzc3NwIAAAAH//8AAAAAAAAK//8AAAAAAAAAAAAAAB1I3f9JBv//AAAAAAAAAAAABv//AAAAAAAACf//AAAAAAAAADgWAAAAAMr/XgX//wAAAAAAAAAAAAX//wAAAAAAAAb//wAAAAAAAACid1tTU1vd/zIE//9TU1NTU1MAAAAF//8AAAAAAAAF//8AAAAAAAAA0vT/7Oz/9MgAAv//7Ozs7OzsAAAABf//AAAAAAAABf//AAAAAAAAACzK/////8oAAAL//////////wAAAAX//wAAAAA="],
 ["name","렘레미 Z",3.875,"T09PCgJOEMlVAxESEgoAOwR+pgAPEhISEg4AyVUAAAAMEhISEhISCNbW/0wd/lT/fSzy//+TAOM5n9IA1f/////AAP9+AAAArP///////3UoKPhMY/1T/30cm6T0kwDiOZ/SANP2pKT6vgD/fQAAAG+kpKSn6v1igID2TN/9U/99AAAA35MA4jmf0gDT2gAA6L4A/30AAAAAAAAADeLmH//f2DJ4/VP/fQAAAN+TAOI5n9IA080AAN++AP99AAAAAAAAAJr/SwDyRyoIJf1T/30AABDlp5f5OZ/SANPNAADfvgD/fQAAAAAAADb5sgAA/u/t7Tz9U/99KeDu/a32/zmf0gDTzQAA374A/30AAAAAAACN+08AAO3t7dQb603xdSzx8O2hsv05n9IA080AAN++AP99AAAAAAAS/9sAAAAtNzc3Nzc3Zyss8SoAAADiOZ/SANPNAADfvgD/fQAAAAAS+ekAAAAA0/////////99LPEqAAAA4jmf0gDTzQAA374A/30AAAAAaf55AAAAANPmgICAgID/fSzxQRs0AuI5n9IA0+YfH+++AP99AAAAAMj/HwAAAADT7SgoJygo/30s8cO3yQbiOZ/SANP/urr/vgD/fQAAAG7//6SkpKSJ0//W1tXW1v99LPH/668D4jmf0gDT/////74A/30AAACr////////1S5MTExMTExMHAMREhALADkEfaQADxISEhIOAMdUAAAADBISEhISEg8="],
@@ -404,7 +434,7 @@ const maps=['라데온','녹아웃','애티튜드','폴리포이드','오디세�
        const v=(u,z)=>pixels[(t+Math.min(z,H-1))*w+l+Math.min(u,W-1)]/255;
        vec[j*40+i]=(1-c)*((1-a)*v(xx,yy)+a*v(xx+1,yy))+c*((1-a)*v(xx,yy+1)+a*v(xx+1,yy+1));
      }
-     return {ratio:W/H,vec,width:W,height:H};
+     return {ratio:W/H,vec,width:W,height:H,left:l};
    }
    function add(kind,label,g){
      if(g)(dictionary[kind]??=[]).push({...g,label});
@@ -446,6 +476,60 @@ const maps=['라데온','녹아웃','애티튜드','폴리포이드','오디세�
      if(!one)return {value:'',error:1,gap:0};
      return {value:one[0],error:+one[1].toFixed(3),gap:+((two?.[1]??1)-one[1]).toFixed(3)};
    }
+   // Compare each Hangul syllable separately so the race letter and spacing
+   // cannot dominate a short nickname. Tier and race are only soft priors.
+   const letters=new Map();
+   function letter(ch){
+     if(!letters.has(ch)){
+       const examples=[];
+       for(const font of ['900 34px "Noto Sans KR",sans-serif','bold 34px "Malgun Gothic",sans-serif']){
+         txt.clearRect(0,0,196,44);txt.fillStyle='white';txt.font=font;
+         txt.textAlign='center';txt.textBaseline='middle';txt.fillText(ch,98,22);
+         const g=glyph(txt,0,0,196,44);
+         if(g)examples.push(g);
+       }
+       letters.set(ch,examples);
+     }
+     return letters.get(ch);
+   }
+   function distance(g,h){
+     if(!g||!h)return 1;
+     let d=0;
+     for(let i=0;i<560;i++){const v=g.vec[i]-h.vec[i];d+=v*v}
+     return d/560+Math.abs(Math.log(g.ratio/h.ratio))*.055;
+   }
+   function readPlayer(ctx,x,y,ink,tier,old){
+     if(!ink||ink.width<28||ink.height<10||old.error<.022)return old;
+     const count=Math.round((ink.width-15)/16);
+     if(count<1||count>5)return old;
+     const start=x-45+ink.left,end=start+ink.width;
+     const tail=glyph(ctx,end-13,y,14,24);
+     const cost=(g,ch)=>Math.min(1,...letter(ch).map(h=>distance(g,h)));
+     const races=['P','Z','T'].map(r=>[r,cost(tail,r)]).sort((a,b)=>a[1]-b[1]);
+     const race=races[0][0];
+     const stride=16;
+     const parts=Array.from({length:count},(_,i)=>{
+       const l=start+i*stride,r=l+16;
+       return glyph(ctx,l,y,r-l,24);
+     });
+     const candidates=[];
+     for(const [nick,info] of Object.entries(roster)){
+       if(nick.length!==count)continue;
+       let d=0;
+       for(let i=0;i<count;i++)d+=cost(parts[i],nick[i]);
+       d=d/count+(info.race===race?0:.034)+(info.tier===tier?0:.039);
+       candidates.push([nick,d]);
+     }
+     candidates.sort((a,b)=>a[1]-b[1]);
+     if(!candidates.length)return old;
+     const [best,second]=candidates,gap=(second?.[1]??1)-best[1];
+     const exact=old.error<.085&&(old.value===best[0]+' '+race||!roster[split(old.value)[0]]);
+     if(exact)return old;
+     const reliable=best[1]<.29&&gap>.02&&races[0][1]<.19;
+     return {value:best[0]+' '+race,error:reliable ? .06 : best[1]<.305 ? .15 : 1,gap};
+   }
+
+
    async function read(blob){
      const image=await createImageBitmap(blob);
      if(Math.abs(image.width/image.height-16/9)>.065||image.width<920){image.close();throw Error('가로 920px 이상인 16:9 전체 엔트리 사진을 선택하세요.')}
@@ -467,7 +551,14 @@ const maps=['라데온','녹아웃','애티튜드','폴리포이드','오디세�
      init();
      const rows=columns.map(col=>Object.fromEntries(Object.entries(col).map(([k,g])=>[k,guess(({a:'name',b:'name',x:'score',y:'score'})[k]||k,g)])));
      if(rows.filter(r=>r.vs.error<.21&&r.tier.error<.26).length<5)throw Error('뉴드림컵 8세트 엔트리 양식을 찾지 못했습니다. 잘리지 않은 원본을 사용하세요.');
-     for(const r of rows)if(r.tier.error>.07&&!r.tier.value.endsWith('SET'))r.tier={...r.digit,value:r.digit.value+' TIER'};
+     for(const [i,r] of rows.entries()){
+       if(r.tier.value==='KING'&&r.tier.error<.09)r.tier={value:'킹 TIER',error:0,gap:1};
+       else if(!r.tier.value.endsWith('SET')&&(r.tier.error>.07||r.digit.error<.025&&r.tier.error>.009))r.tier={...r.digit,value:r.digit.value+' TIER'};
+       if(r.tier.value.endsWith('SET')||r.vs.error>.21)continue;
+       const x=204+216*i+(i>4?1:0),tier=r.tier.value.split(' ')[0];
+       r.a=readPlayer(ctx,x,374,columns[i].a,tier,r.a);
+       r.b=readPlayer(ctx,x,650,columns[i].b,tier,r.b);
+     }
      return rows;
    }
    return {read};
@@ -486,14 +577,19 @@ let scanRun=0;
        if(!valid())return;
        const field=(box,k)=>box.querySelector('[data-k="'+k+'"]');
        const keys=['tier','map','a','ar','x','b','br','y'];
-       const patterns=data.map((r,i)=>{
+       const reverse=reverseCardRows(idOf());
+       const patterns=data.map((raw,i)=>{
+         const r=reverse?{...raw,a:raw.b,b:raw.a,x:raw.y,y:raw.x}:raw;
          const bye=['부전승','부전패'];
          if(bye.includes(r.a.value)&&bye.includes(r.b.value)&&r.a.value!==r.b.value&&Math.max(r.a.error,r.b.error)<.085){
            const slot=r.tier.value.endsWith(' SET')&&r.tier.error<.07?parseInt(r.tier.value,10):0;
            return {bye:true,slot,values:{tier:'',map:'',a:r.a.value,b:r.b.value,ar:'',br:'',x:'',y:''}};
          }
          const draw=r.a.value==='추첨'&&r.b.value==='추첨'&&r.a.error<.24&&r.b.error<.24;
-         if(draw)return {draw:true};
+         if(draw){
+           const slot=r.tier.error<.07&&r.tier.value.endsWith(' SET')?parseInt(r.tier.value,10):0;
+           return {draw:true,slot,values:{}};
+         }
          const [a,ar]=split(r.a.value),[b,br]=split(r.b.value);
          const uncertain=(g,max=.18,gap=.01)=>g.error>max||g.gap<gap;
          const known=g=>g.error<.09||(g.error<.18&&g.gap>.018);
@@ -520,7 +616,11 @@ let scanRun=0;
        const previous=patterns.map((_,i)=>snapshot(i));
        const busySlot=(i,n)=>n&&[...$('lines').querySelectorAll('.slot')].some((el,j)=>j!==i&&+el.value===n);
        const table=patterns.map((v,i)=>{
-         if(v.draw)return `<div class="readrow"><b>${i+1}대진</b><span>추첨 · 기존 입력 유지</span></div>`;
+         if(v.draw){
+           if(!v.slot||protectedRow(i)||row(idOf()).sets[i]?.win||previous[i].some(Boolean)||busySlot(i,v.slot))
+             return `<div class="readrow"><b>${i+1}대진</b><span>추첨 · 기존 입력 유지</span></div>`;
+           return `<label class="readrow"><input type="checkbox" data-index="${i}" checked><b>${v.slot}세트</b><span>추첨</span></label>`;
+         }
          if(v.bye){
            const locked=protectedRow(i)||row(idOf()).sets[i]?.win||previous[i].some(Boolean)||busySlot(i,v.slot);
            return `<label class="readrow"><input type="checkbox" data-index="${i}" ${locked?'disabled':'checked'}><b>${v.slot?v.slot+'세트':(i+1)+'대진'}</b><span>${v.values.a} · ${v.values.b}<small>승패는 저장 후 직접 지정</small></span><small>${locked?'기존 입력 보호':''}</small></label>`;
@@ -532,7 +632,7 @@ let scanRun=0;
          const note=protectedRow(i)?'변경 대진 보호':locked?(stale||!f.a||!f.b?'직접 입력':'승자 지정됨'):conflict?'기존 값 변경':!f.a||!f.b?'일부 인식':v.check?'확인 필요':'';
          return `<label class="readrow ${note?'warn':''}"><input type="checkbox" data-index="${i}" ${locked?'disabled':note?'':'checked'}><b>${i+1}대진</b><span>${esc(f.a||'?')} ${f.ar}　${f.x||'?'} : ${f.y||'?'}　${esc(f.b||'?')} ${f.br}<small>${esc(f.tier||'?')}티어 · ${esc(f.map||'맵 미확인')}</small></span><small>${note}</small></label>`;
        }).join('');
-       host.innerHTML=`<strong>사진 인식 결과</strong><p>위쪽 팀이 ${label(idOf(),0)}, 아래쪽 팀이 ${label(idOf(),1)}인지 확인하세요. 표시된 이름과 전적은 후보입니다. 기존 값과 다르거나 확인이 필요한 대진은 직접 체크하세요.</p>${table}<div class="tools"><button type="button" id="applyRead" class="primary">선택한 대진 반영</button><button type="button" id="skipRead">사진만 첨부</button></div><small id="readMsg" role="status"></small>`;
+       host.innerHTML=`<strong>사진 인식 결과</strong><p>${reverse?"사진 위 씨나인 · 아래 DM → 화면 왼쪽 DM · 오른쪽 씨나인":"사진 위 "+label(idOf(),0)+" · 아래 "+label(idOf(),1)}. 선수와 전적을 확인한 뒤 반영하세요.</p>${table}<div class="tools"><button type="button" id="applyRead" class="primary">선택한 대진 반영</button><button type="button" id="skipRead">사진만 첨부</button></div><small id="readMsg" role="status"></small>`;
        const dismiss=msg=>{host.innerHTML=`<strong>${msg}</strong> <button type="button" id="again">다시 인식</button>`;$('again').onclick=recognize};
        $('skipRead').onclick=()=>dismiss('사진만 첨부합니다. 저장을 눌러 주세요.');
        $('applyRead').onclick=()=>{
@@ -545,7 +645,7 @@ let scanRun=0;
            while($('lines').children.length<=i)$('lines').insertAdjacentHTML('beforeend',line({},$('lines').children.length));
            const box=$('lines').children[i];
            const vals=patterns[i].values;
-           for(const k of keys)if(vals[k]!=='')field(box,k).value=vals[k];
+           for(const k of keys)if(vals[k]!=null&&vals[k]!=='')field(box,k).value=vals[k];
            if(patterns[i].slot)box.querySelector('.slot').value=String(patterns[i].slot);
            box.classList.add('scanned');
          }
