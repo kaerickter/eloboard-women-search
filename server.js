@@ -668,19 +668,39 @@ async function reuseShortResult(cache, requests, key, ttlMs, work, maxEntries = 
 }
 
 let soopVoteCache = { expiresAt: 0, payload: null };
+let voteRequest;
+let voteRetryAt = 0;
 
 async function loadSoopVoteRankings(force = false) {
+  if (Date.now() < voteRetryAt) return savedVoteRankings();
   if (!force && soopVoteCache.payload && Date.now() < soopVoteCache.expiresAt) {
     return soopVoteCache.payload;
   }
 
+  if (voteRequest) return voteRequest;
+  voteRequest = fetchVoteRankings().catch(error => {
+    console.warn("SOOP vote:", error.message);
+    voteRetryAt = Date.now() + 60000;
+    return savedVoteRankings();
+  }).finally(() => { voteRequest = null; });
+  return voteRequest;
+}
+
+function savedVoteRankings() {
+  return { ...(soopVoteCache.payload || { rankings: null, fetchedAt: null }),
+    stale: true, retryAfter: Math.max(1, Math.ceil((voteRetryAt - Date.now()) / 1000)) };
+}
+
+async function fetchVoteRankings() {
   async function loadPage(page) {
-    const response = await fetchWithRetry(
+    const response = await fetch(
       SOOP_VOTE_API + "?page=" + page + "&orderby=reg_date&_=" + Date.now(),
-      { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 ELO Kitten live vote" } }
+      { headers: { Accept: "application/json", "User-Agent": "Mozilla/5.0 ELO Kitten live vote" }, signal: AbortSignal.timeout(8000) }
     );
     if (!response.ok) throw new Error("SOOP 댓글 응답 오류: " + response.status);
-    return response.json();
+    const pageData = await response.json();
+    if (!Array.isArray(pageData?.data)) throw new Error("SOOP 댓글 형식 오류");
+    return pageData;
   }
 
   const first = await loadPage(1);
@@ -4365,6 +4385,15 @@ function serveStatic(req, res) {
       ".gif": "image/gif"
     }[path.extname(file)] || "application/octet-stream";
     const isTierProfile = file.startsWith(path.join(PUBLIC, "tier-profiles") + path.sep);
+    if (/\.(?:js|css)$/.test(file) && (req.method === "GET" || req.method === "HEAD")) {
+      const tag = 'W/"' + require("node:crypto").createHash("sha256").update(data).digest("base64url") + '"';
+      const headers = { ETag: tag, "Cache-Control": "no-cache", "Access-Control-Allow-Origin": "*" };
+      if (req.headers["if-none-match"] === tag) {
+        res.writeHead(304, headers);
+        return res.end();
+      }
+      return send(res, 200, data, type, headers);
+    }
     res.writeHead(200, {
       "Content-Type": type,
       // 기존 프로필 이미지는 고정하므로 1년 동안 브라우저/CDN 캐시를 사용합니다.
@@ -5059,13 +5088,13 @@ const server = http.createServer(async (req, res) => {
         players = await tierRosterPromise;
       }
       const visiblePlayers = addTierCctvSources(applyTierOverrides(players));
-      return send(res, 200, JSON.stringify({
+      return sendRecordJson(res, JSON.stringify({
         players: visiblePlayers,
         liveStatuses: sharedLiveStatuses(visiblePlayers.map((player) => player.name)),
         source: tierRosterCache?.source || UNIVERSITY_LIST_URL,
         updatedAt: new Date(tierRosterCache?.cacheTime || Date.now()).toISOString(),
         refreshing: Boolean(tierRosterPromise)
-      }), "application/json; charset=utf-8");
+      }));
     } catch (error) {
       return send(res, 502, JSON.stringify({ error: error.message || "티어 명단을 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }

@@ -44,6 +44,25 @@ test.before(async () => {
 
 test.after(() => { server?.kill(); });
 
+test("메뉴 재방문 시 변경 없는 파일만 304, 다른 버전에는 최신 본문 반환", async () => {
+  let bytes=0;
+  for(const asset of ["app.js","tiers.js","common-theme.css","collaboration.js","scoreboard-app/assets/scoreboard-modes-20261016.js"]){
+    const url=BASE_URL+"/"+asset;
+    const first=await fetch(url);
+    assert.equal(first.status,200);
+    const tag=first.headers.get("etag");
+    assert.ok(tag);
+    const body=await first.text();
+    bytes+=Buffer.byteLength(body);
+    const same=await fetch(url,{headers:{"If-None-Match":tag}});
+    assert.equal(same.status,304);
+    assert.equal(await same.text(),"");
+    const changed=await fetch(url,{headers:{"If-None-Match":'W/"old"'}});
+    assert.equal(await changed.text(),body);
+  }
+  console.log("Static bytes first/repeat:",bytes,0);
+});
+
 test("점수판 방 생성, 필드 동기화, 최신 상태 참여, 초기화", async () => {
   const first = await connect();
   const second = await connect();

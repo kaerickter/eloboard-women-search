@@ -35,7 +35,7 @@ test("스폰일지 탭과 Neon 조회 API가 연결되어 있다", () => {
   assert.match(server, /DELETE FROM spawn_diary_entries/);
   assert.match(html, /id="recordOpenButton"/);
   assert.match(html, /class="spawn-diary-page"/);
-  assert.match(html, /class="site-brand"/);
+  assert.match(html, /<h1>이아깽의 스폰일지<\/h1>/);
   assert.match(html, /MATCH REVIEW JOURNAL/);
   assert.match(html, /<th>경기<\/th>/);
   assert.match(html, /<option value="스폰">스폰<\/option>/);
@@ -46,10 +46,9 @@ test("스폰일지 탭과 Neon 조회 API가 연결되어 있다", () => {
   assert.match(html, /class="feedback-column"/);
   assert.match(html, /class="reflection-column"/);
   assert.match(styles, /width: calc\(66\.6667vw \+ 116px\)/);
-  assert.match(styles, /\.date-column \{ width: 120px; \}/);
-  assert.match(styles, /\.opponent-build-column,\s*\.my-build-column \{ width: 160px; \}/);
-  assert.match(styles, /\.feedback-column \{ width: calc\(\(100% - 980px\) \/ 2 - 124px\); \}/);
-  assert.match(styles, /\.reflection-column \{ width: calc\(\(100% - 980px\) \/ 2\); \}/);
+  assert.match(styles, /\.date-column \{ width: 105px; \}/);
+  assert.match(styles, /\.opponent-build-column,\s*\.my-build-column \{ width: 117\.853px; \}/);
+  assert.match(styles, /\.feedback-column,\s*\.reflection-column \{ width: calc\(\(100% - 797\.947px\) \/ 2\); \}/);
   assert.match(styles, /\.race-pill\.zerg \{ background: #fde7ec; color: #c84e64; \}/);
   assert.match(styles, /background: hsl\(var\(--pill-hue\) 78% 93%\)/);
   assert.match(styles, /padding: 0 16\.5px !important/);

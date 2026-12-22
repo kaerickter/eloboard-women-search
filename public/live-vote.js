@@ -127,14 +127,19 @@
       });
       if (!response.ok) throw new Error("데이터 응답 오류");
       const data = await response.json();
-      state.rankings = Array.isArray(data.rankings) ? data.rankings : [];
-      state.countdown = REFRESH_SECONDS;
-      updateSummary(data.fetchedAt);
-      status.textContent = "약 5초마다 자동 갱신됩니다.";
+      if (Array.isArray(data.rankings)) {
+        state.rankings = data.rankings;
+        updateSummary(data.fetchedAt);
+      }
+      state.countdown = data.stale ? data.retryAfter || 60 : REFRESH_SECONDS;
+      status.textContent = data.stale
+        ? "SOOP 응답 지연 · 이전 저장 순위입니다. 실시간 결과가 아닙니다."
+        : "약 5초마다 자동 갱신됩니다.";
       renderLeader();
       render();
     } catch {
-      status.textContent = "저장된 최신 데이터를 표시 중입니다. 실시간 연결을 계속 재시도합니다.";
+      state.countdown = 60;
+      status.textContent = "연결 실패 · 이전 저장 순위입니다. 실시간 결과가 아닙니다.";
     } finally {
       state.loading = false;
       refresh.disabled = false;
@@ -143,9 +148,13 @@
 
   search.addEventListener("input", render);
   refresh.addEventListener("click", () => load(true));
-  window.setInterval(() => load(false), REFRESH_SECONDS * 1000);
   window.setInterval(() => {
-    state.countdown = state.countdown <= 1 ? REFRESH_SECONDS : state.countdown - 1;
+    if (state.loading) return;
+    if (--state.countdown <= 0) {
+      countdown.textContent = "갱신 대기";
+      if (!document.hidden) load(false);
+      return;
+    }
     countdown.textContent = state.countdown + "초 후 갱신";
   }, 1000);
 

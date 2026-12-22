@@ -6,10 +6,11 @@ const path = require("node:path");
 const root = path.join(__dirname, "..");
 const read = (file) => fs.readFileSync(path.join(root, file), "utf8");
 
-test("tier profiles animate every visible LIVE card while limiting selected non-LIVE cards", () => {
+test("tier profiles animate every LIVE card while only requiring selected cards to be visible", () => {
   const source = read(path.join("public", "tiers.js"));
+  const html = read(path.join("public", "tiers.html"));
 
-  assert.match(source, /MAX_ANIMATED_NON_LIVE_PROFILES = 4/);
+  assert.doesNotMatch(source, /MAX_ANIMATED/);
   assert.match(source, /data-static-src=/);
   assert.match(source, /data-animated-src=/);
   assert.match(source, /loading="lazy"/);
@@ -17,10 +18,11 @@ test("tier profiles animate every visible LIVE card while limiting selected non-
   assert.match(source, /new IntersectionObserver/);
   assert.match(source, /document\.visibilityState === "visible"/);
   assert.match(source, /prefers-reduced-motion: reduce/);
-  assert.match(source, /classList\.contains\("is-live"\)/);
-  assert.match(source, /const liveCandidates = candidates\.filter/);
-  assert.match(source, /\.slice\(0, MAX_ANIMATED_NON_LIVE_PROFILES\)/);
-  assert.match(source, /new Set\(\[\.\.\.liveCandidates, \.\.\.selectedCandidates\]\)/);
+  assert.match(source, /if \(card\?\.classList\.contains\("is-live"\)\) return true/);
+  assert.match(source, /if \(image\.dataset\.inView !== "1"\) return false/);
+  assert.match(source, /const animated = new Set\(candidates\)/);
+  assert.doesNotMatch(source, /candidates[\s\S]{0,200}\.slice\(0, ?4\)/);
+  assert.match(html, /tiers\.js\?v=20261031-live-scroll-restore/);
 });
 
 test("tier API adds local profile paths and serves them with image caching", () => {
@@ -29,9 +31,9 @@ test("tier API adds local profile paths and serves them with image caching", () 
   assert.match(source, /function tierProfileAssets/);
   assert.match(source, /tierStaticImage: "\/tier-profiles\/"/);
   assert.match(source, /tierAnimatedImage: "\/tier-profiles\/"/);
-  assert.match(source, /players: addTierProfileAssets\(tierAdmin\.applyOverrides\(players\)\)/);
+  assert.match(source, /addTierProfileAssets\(applyMenTierDisplayNames\(players\)\)/);
   assert.match(source, /"\.webp": "image\/webp"/);
-  assert.match(source, /public, max-age=86400/);
+  assert.match(source, /public, max-age=31536000, immutable/);
 });
 
 test("tier cards use 200px desktop photos with larger LIVE and name labels", () => {

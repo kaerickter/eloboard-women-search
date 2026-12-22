@@ -68,7 +68,9 @@
         if (requested) this.join(requested, true);
       });
       this.socket.on("disconnect", () => this.setStatus("연결이 끊겨 재접속 중…", false));
-      this.socket.on("room:presence", payload => { this.presenceNode.textContent = `접속 ${Number(payload?.count || 1)}명`; });
+      this.socket.on("room:presence", payload => {
+        if (payload?.code === this.code) this.presenceNode.textContent = `접속 ${Number(payload.count || 1)}명`;
+      });
       this.socket.on("room:patch", payload => {
         if (!payload?.state || (payload.code && payload.code !== this.code)) return;
         if (this.feature !== "bingo" && payload.clientId === clientId) return;
@@ -92,8 +94,8 @@
     }
     setBusy(busy) { this.createButton.disabled = busy; this.joinButton.disabled = busy; }
     activate(result) {
-      if (this.feature === "bingo" && this.code !== result.code) {
-        for (const id of this.pending.values()) clearTimeout(id);
+      if (this.code !== result.code) {
+        for (const entry of this.pending.values()) clearTimeout(entry.timer);
         this.pending.clear();
       }
       this.code = result.code;
@@ -108,6 +110,8 @@
     }
     create() {
       if (!this.socket?.connected) return this.setStatus("서버에 연결 중입니다. 잠시 후 다시 시도해 주세요.", false);
+      if (this.createButton.disabled) return;
+      this.flushPending();
       this.setBusy(true);
       this.socket.emit("room:create", { feature: this.feature, state: this.getState() }, result => {
         this.setBusy(false);
@@ -119,28 +123,35 @@
       const code = String(rawCode || "").trim().toUpperCase();
       if (!/^[A-HJ-NP-Z2-9]{4,8}$/.test(code)) return this.setStatus("방 코드를 확인해 주세요.", false);
       if (!this.socket?.connected) return;
+      if (!quiet && this.joinButton.disabled) return;
+      if (!quiet) this.flushPending();
       this.input.value = code;
       this.setBusy(true);
       this.socket.emit("room:join", { feature: this.feature, code }, result => {
         this.setBusy(false);
         if (!result?.ok) {
-          if (quiet && code === savedRoom(this.feature)) {
-            rememberRoom(this.feature, "");
-            if (roomFromUrl() === code) setRoomInUrl("");
-          }
           this.setStatus(result?.error || "방에 참여하지 못했습니다.", false);
           return;
         }
         this.activate(result);
       });
     }
+    flushPending() {
+      // Send edits before the socket leaves their room.
+      for (const entry of this.pending.values()) {
+        clearTimeout(entry.timer);
+        entry.send();
+      }
+    }
     sendSet(path, value, delay = 80) {
       if (!this.code) return;
-      clearTimeout(this.pending.get(path));
-      this.pending.set(path, setTimeout(() => {
+      const code = this.code;
+      clearTimeout(this.pending.get(path)?.timer);
+      const send = () => {
         this.pending.delete(path);
-        this.emitPatch({ path, value, kind: "set" });
-      }, delay));
+        if (code === this.code) this.emitPatch({ path, value, kind: "set" });
+      };
+      this.pending.set(path, { send, timer: setTimeout(send, delay) });
     }
     increment(path, delta) { if (this.code) this.emitPatch({ path, delta, kind: "increment" }); }
     emitPatch(change) {
