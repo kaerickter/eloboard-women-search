@@ -44,12 +44,35 @@ function renderRanking(id, rows, field, movementBaseline = null) {
   });
   for(const row of existing.values()) row.remove();
 }
-el('showBattle').onchange=()=>{
-  el('battlePanel').hidden=!el('showBattle').checked;
-  setText(el('battleToggleStatus'),el('showBattle').checked ? '켜짐' : '꺼짐');
-  el('boards').classList.toggle('with-battle',el('showBattle').checked);
-  if (el('showBattle').checked) playNextBattleEffect();
-};
+const modes=document.querySelectorAll('[data-mode]');
+function remember(name,value){
+  try{localStorage.setItem('starwave.viewer.'+name,value)}catch{}
+}
+function readSetting(name){
+  try{return localStorage.getItem('starwave.viewer.'+name)}catch{return null}
+}
+function displayMode(mode){
+  el('starPanel').hidden=mode==='battle';
+  el('battlePanel').hidden=mode==='star';
+  for(const b of modes)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
+  clearPendingEffects();
+}
+for(const b of modes)b.onclick=()=>{displayMode(b.dataset.mode);remember('mode',b.dataset.mode)};
+for(const panel of [el('starPanel'),el('battlePanel')]){
+  let size=Number(readSetting(panel.id))||100;
+  function scale(value){
+    size=Math.max(60,Math.min(180,value));
+    panel.style.zoom=size+'%';
+    panel.querySelector('[data-step="0"]').textContent=size+'%';
+  }
+  scale(size);
+  for(const button of panel.querySelectorAll('[data-step]'))button.onclick=()=>{
+    const step=Number(button.dataset.step);
+    if(!step){panel.style.removeProperty('width');panel.style.removeProperty('height')}
+    scale(step?size+step:100);
+    remember(panel.id,size);
+  };
+}
 function render() {
   el('status').textContent = !state.online ? '집계 서버 연결 끊김 · 마지막 수신 결과입니다' : state.collecting ? '실시간 집계 중 · 보기 전용' : '집계 대기 중 · 보기 전용';
   const broadcasts = [...state.broadcasts].sort((a,b) => b.total - a.total || a.name.localeCompare(b.name));
@@ -130,7 +153,7 @@ function effects() {
   else {
     const incoming=gifts.filter(g=>!seen.has(g.key));
     seen=new Set(gifts.map(g=>g.key));
-    if (incoming.length && state.online && !document.hidden) giftEffectQueue.push(...incoming.sort((a,b)=>a.at.localeCompare(b.at)));
+    if (incoming.length && state.online && !document.hidden && !el('starPanel').hidden) giftEffectQueue.push(...incoming.sort((a,b)=>a.at.localeCompare(b.at)));
     if (!el('giftEffect')) showGiftEffect(giftEffectQueue.shift());
   }
 
@@ -141,7 +164,7 @@ function effects() {
   battleSeen=nextBattleSeen;
   battleWasOnline=Boolean(state.online);
   if (!state.battleEffects || !state.online) { battleEffectQueue.length=0; el('battleGiftEffect')?.remove(); return; }
-  if (battleReady && battleIncoming.length) battleEffectQueue.push(...battleIncoming);
+  if (!el('battlePanel').hidden && battleReady && battleIncoming.length) battleEffectQueue.push(...battleIncoming);
   playNextBattleEffect();
 }
 document.addEventListener('visibilitychange',()=>{
@@ -161,4 +184,6 @@ async function refresh() {
   } catch { clearPendingEffects(); needsEffectBaseline=true; el('status').textContent = '공유 연결 끊김 · 마지막 수신 결과입니다'; el('notice').textContent = '공유 주소 연결을 확인해 주세요. 연결이 복구되면 최신 집계를 표시합니다.'; }
   setTimeout(refresh, document.hidden ? 2000 : 500);
 }
+const savedMode=readSetting('mode');
+displayMode(['both','battle'].includes(savedMode)?savedMode:'star');
 void refresh();
