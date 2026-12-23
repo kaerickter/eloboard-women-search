@@ -55,11 +55,49 @@ function readSetting(name){
 function displayMode(mode){
   el('starPanel').hidden=mode==='battle';
   el('battlePanel').hidden=mode==='star';
+  for(const group of el('sizes').children)group.hidden=el(group.dataset.panel).hidden;
   for(const b of modes)b.setAttribute('aria-pressed',String(b.dataset.mode===mode));
   clearPendingEffects();
 }
 for(const b of modes)b.onclick=()=>{displayMode(b.dataset.mode);remember('mode',b.dataset.mode)};
+el('sizeToggle').onclick=()=>{
+  const open=el('sizes').hidden;
+  el('sizes').hidden=!open;
+  el('sizeToggle').setAttribute('aria-expanded',String(open));
+  el('sizeToggle').textContent=open?'크기 조절 닫기':'↔ 크기 조절';
+};
 for(const panel of [el('starPanel'),el('battlePanel')]){
+  const group=node('fieldset');
+  group.dataset.panel=panel.id;
+  const reset=node('button','기본 크기');
+  group.append(node('legend',panel.querySelector('h1').textContent),reset);
+  el('sizes').append(group);
+  const expand=el(panel.id==='starPanel'?'all':'battleAll');
+  const sliders=[];
+  function sync(){
+    if(panel.hidden)return;
+    for(const {axis,input,out} of sliders){
+      const px=axis==='width'?panel.offsetWidth:panel.offsetHeight;
+      input.value=px;
+      out.textContent=axis==='height'&&panel.classList.contains('expanded')?'전체':px+'px';
+      remember(panel.id+axis,panel.style[axis]);
+    }
+  }
+  for(const [axis,name,min,max] of [['width','가로',330,1350],['height','세로',420,1800]]){
+    const label=node('label',name),input=node('input'),out=node('output');
+    Object.assign(input,{type:'range',min,max,step:10});
+    label.append(input,out);group.append(label);
+    sliders.push({axis,input,out});
+    const saved=readSetting(panel.id+axis);
+    if(/^\d+(\.\d+)?px$/.test(saved)&&parseFloat(saved)<=max)panel.style[axis]=saved;
+    input.oninput=()=>{
+      if(axis==='height'&&panel.classList.contains('expanded'))expand.click();
+      panel.style[axis]=input.value+'px';
+      sync();
+    };
+  }
+  new ResizeObserver(sync).observe(panel);
+  reset.onclick=()=>panel.querySelector('[data-step="0"]').click();
   let size=Number(readSetting(panel.id))||100;
   function scale(value){
     size=Math.max(60,Math.min(180,value));
@@ -69,7 +107,10 @@ for(const panel of [el('starPanel'),el('battlePanel')]){
   scale(size);
   for(const button of panel.querySelectorAll('[data-step]'))button.onclick=()=>{
     const step=Number(button.dataset.step);
-    if(!step){panel.style.removeProperty('width');panel.style.removeProperty('height')}
+    if(!step){
+      if(panel.classList.contains('expanded'))expand.click();
+      panel.style.removeProperty('width');panel.style.removeProperty('height');sync();
+    }
     scale(step?size+step:100);
     remember(panel.id,size);
   };

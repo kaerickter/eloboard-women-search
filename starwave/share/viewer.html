@@ -25,6 +25,14 @@ main{max-width:1400px}.boards{display:flex;align-items:flex-start;gap:16px;overf
 #boards .scale{display:flex;align-items:center;gap:2px;margin-right:auto}
 #boards .scale button{font-size:16px;border-radius:8px;min-width:32px;padding:3px 6px}
 #boards .scale button[data-step="0"]{font-size:13px;min-width:56px}
+#sizes{display:flex;justify-content:center;flex-wrap:wrap;gap:12px;margin-bottom:14px}
+#sizes fieldset{flex:1 1 355px;min-width:0;max-width:520px;margin:0;border:1px solid #d4dcea;border-radius:16px;background:white;padding:10px 16px}
+#sizes legend{float:left;font-size:14px;font-weight:850;color:#155e75;padding:5px 0}
+#sizes button{float:right;font-size:13px;padding:5px 10px}
+#sizes label{clear:both;display:grid;grid-template-columns:auto minmax(0,1fr) 64px;align-items:center;gap:10px;font-size:14px;font-weight:700;min-height:36px}
+#sizes input{width:100%;margin:0;accent-color:#0e7490;cursor:pointer;height:28px}
+#sizes output{color:#155e75;text-align:right;font-variant-numeric:tabular-nums}
+#sizeToggle{border:1px solid #0e7490;color:#155e75}
 @container (max-width:445px){
  #boards .table-head,#boards .rank-row{grid-template-columns:36px minmax(0,1fr) 60px minmax(80px,auto);padding-inline:6px;gap:3px}
  #boards #battlePanel .table-head,#boards #battlePanel .rank-row{grid-template-columns:60px minmax(0,1fr) 56px minmax(80px,auto)}
@@ -39,7 +47,9 @@ main{max-width:1400px}.boards{display:flex;align-items:flex-start;gap:16px;overf
 <button data-mode="star" aria-pressed="true">TOTAL STAR만</button>
 <button data-mode="both" aria-pressed="false">둘 다 보기</button>
 <button data-mode="battle" aria-pressed="false">대결미션만</button>
+<button id="sizeToggle" aria-controls="sizes" aria-expanded="false">↔ 크기 조절</button>
 </div>
+<div id="sizes" hidden></div>
 <div class="boards" id="boards" title="오른쪽 아래 모서리를 끌어 크기를 조절할 수 있습니다"><section id="starPanel"><div class="star-header"><h1>TOTAL STAR</h1><div id="total">0개</div><div id="status" role="status">집계 연결 확인 중…</div></div><div class="controls">
 <div class="scale"><button data-step="-10" aria-label="축소">−</button><button data-step="0" title="크기 초기화">100%</button><button data-step="10" aria-label="확대">＋</button></div>
 <button id="all">전체 보기</button><button id="showDetails">후원 현황</button></div><div class="table-head"><span>순위</span><span>방송인</span><span>직급</span><span>별풍선</span></div><div class="list" id="ranking"></div></section><section id="battlePanel" hidden><div class="star-header"><h1>대결미션</h1><div id="battleTotal">0개</div><div class="sub">수신된 선물 기준 · 최종 정산액 아님</div></div><div class="controls">
