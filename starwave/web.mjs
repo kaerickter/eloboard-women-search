@@ -16,9 +16,16 @@ async function read(req){
   return Buffer.concat(chunks).toString('utf8');
 }
 const jsonBody=async req=>JSON.parse(await read(req)||'{}');
+const ranks=Object.fromEntries(['회장','부회장','사장','부사장','전무','상무','이사','부장','차장','과장','대리','주임','사원','계약직','인턴','석사과정','대학생','4학년 휴학생','4학년 재학생'].map((title,i)=>[i+1,title]));
+function displayTitles(s){
+  if(s.rankTitlesEdited)return s.titles;
+  const titles={...ranks,...s.titles};
+  if(titles[2]==='대표이사')titles[2]='부회장';
+  return titles;
+}
 function cleanView(s){
   const {shareToken,giftDiagnostics,...view}=s;
-  return view;
+  return {...view,titles:displayTitles(s)};
 }
 export async function createApp(pool){
   const admin=new SpawnDiaryAdmin();
@@ -90,7 +97,8 @@ export async function createApp(pool){
     if(p.startsWith('/view/')){
       if(!get||!data.shareToken||!p.startsWith('/view/'+data.shareToken+'/'))return deny();
       const leaf=p.slice(('/view/'+data.shareToken+'/').length);
-      if(leaf==='api/view')return stateReply('share',()=>({...publicState(collector.snapshot()),rankTitles:data.titles,battleEffects:data.effects}));
+      if(leaf==='rank.css')return asset('share/rank.css');
+      if(leaf==='api/view')return stateReply('share',()=>({...publicState(collector.snapshot()),rankTitles:displayTitles(data),battleEffects:data.effects}));
       const file=new Map([['','viewer.html'],['dusan','dusan.html'],['viewer.js','viewer.js'],['dusan.js','dusan.js']]).get(leaf);
       return file?asset('share/'+file):deny();
     }
@@ -120,6 +128,7 @@ export async function createApp(pool){
       else if(p==='/manage/effects')data.effects=!!(await jsonBody(req)).battleEffects;
       else if(p==='/manage/titles-v2'){
         const obj=await jsonBody(req);
+        data.rankTitlesEdited=true;
         data.titles=Object.fromEntries(Object.entries(obj).filter(([k,v])=>/^\d{1,3}$/.test(k)&&typeof v==='string').map(([k,v])=>[k,v.slice(0,40)]));
       }else return deny();
       collector.publish();await store.flush();return reply(200,{ok:true});

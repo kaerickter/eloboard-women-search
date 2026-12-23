@@ -198,61 +198,9 @@
 .rank-third { background: linear-gradient(90deg, rgb(254 215 170 / 0.52), rgb(255 247 237 / 0.3)); }
 
 .rank-table-header { position: relative; }
-.rank-title-column,
-.rank-title-cell {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  z-index: 2;
-  display: flex;
-  width: 76px;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  transform: translate(-50%, -50%);
-}
-
-.rank-title-badge {
-  max-width: 62px;
-  overflow: hidden;
-  padding: 2px 6px;
-  border: 1px solid rgb(124 58 237 / .24);
-  border-radius: 999px;
-  color: #6d28d9;
-  background: rgb(237 233 254 / .9);
-  font-size: .62rem;
-  font-weight: 900;
-  line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.rank-title-1 {
-  padding: 4px 8px;
-  border-color: rgb(217 119 6 / .48);
-  color: #92400e;
-  background: linear-gradient(180deg, #fef3c7, #fcd34d);
-  font-size: .79rem;
-  box-shadow: 0 3px 10px rgb(217 119 6 / .26);
-}
-
-.rank-title-2 {
-  padding: 3px 7px;
-  border-color: rgb(100 116 139 / .38);
-  color: #334155;
-  background: linear-gradient(180deg, #f8fafc, #cbd5e1);
-  font-size: .71rem;
-  box-shadow: 0 2px 7px rgb(100 116 139 / .18);
-}
-
-.rank-title-3 {
-  padding: 3px 6px;
-  border-color: rgb(194 65 12 / .34);
-  color: #9a3412;
-  background: linear-gradient(180deg, #ffedd5, #fdba74);
-  font-size: .66rem;
-}
-
+.rank-table-header,.rank-row:has(.rank-title-cell){grid-template-columns:34px minmax(0,1fr) 82px minmax(72px,auto)}
+.rank-title-cell,.rank-title-column{display:flex;align-items:center;justify-content:center;text-align:center;min-width:0}
+.rank-row:has(.rank-title-cell)>strong:last-child{justify-content:flex-end}
 .rank-view-controls {
   display: flex;
   align-items: center;

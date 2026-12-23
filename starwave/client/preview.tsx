@@ -12,3 +12,4 @@ for(const [name,page] of Object.entries({'티어표':'tiers.html','스폰일지'
 }
 const lock=document.createElement('button');lock.textContent='잠금';lock.onclick=async()=>{await fetch('/starwave/logout',{method:'POST'});location.reload()};nav.append(lock);
 createRoot(document.getElementById('root')!).render(location.pathname.endsWith('/dusan')?<Dusan/>:<Dashboard/>);
+import '../share/rank.css';

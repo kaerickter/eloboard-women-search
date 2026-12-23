@@ -1,0 +1,37 @@
+.rank-title-badge {
+  display:inline-block;
+  justify-self:center;
+  vertical-align:middle;
+  box-sizing:border-box;
+  min-width:0;
+  max-width:100%;
+  padding:3px 7px;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  border-radius:999px;
+  font:800 12px/1.25 system-ui,"Malgun Gothic",sans-serif;
+  letter-spacing:-.035em;
+  text-align:center;
+  color:#5932af;
+  border:1px solid #cebef7;
+  background:linear-gradient(#fbfaff,#ebe5ff);
+  box-shadow:inset 0 1px 0 #ffffffdb,0 1px 2px #39238612;
+}
+.rank-title-badge:empty {visibility:hidden}
+.rank-title-badge:is(.rank-title-1,.rank-title-2,.rank-title-3) {
+  font-size:13px;
+  padding:4px 9px;
+  background:linear-gradient(125deg,transparent 18%,#ffffff66 36%,transparent 55%),linear-gradient(var(--light),var(--metal));
+  border-color:var(--rim);
+  box-shadow:inset 0 1px 0 white,inset 0 -2px 2px #70421111,0 3px 8px var(--glow);
+  text-shadow:0 1px #ffffff9c;
+}
+.rank-title-1 {--light:#fff8d3;--metal:#ffca51;--rim:#e5a229;--glow:#c0821738;color:#783505}
+.rank-title-2 {--light:#f8fcff;--metal:#cad8ec;--rim:#99afc9;--glow:#435e8726;color:#263f63}
+.rank-title-3 {--light:#fff2df;--metal:#ffbb89;--rim:#e79054;--glow:#c3652429;color:#873708}
+.rank-title-badge:is(.rank-title-18,.rank-title-19){white-space:normal;font-size:11px;padding:3px;word-break:keep-all;border-radius:11px}
+@container (max-width:445px){
+  .rank-title-badge {padding-inline:4px;font-size:11px}
+  .rank-title-badge:is(.rank-title-1,.rank-title-2,.rank-title-3){padding-inline:5px;font-size:12px}
+}

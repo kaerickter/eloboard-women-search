@@ -21,7 +21,7 @@ function renderRanking(id, rows, field, movementBaseline = null) {
     let row=existing.get(b.bjId);
     if (!row) {
       row=node('button',undefined,'rank-row'); row.type='button'; row.dataset.bjId=b.bjId;
-      row.append(node('strong',''),node('span','','name'),node('span','','title'),count(0));
+      row.append(node('strong',''),node('span','','name'),node('span','','rank-title-badge'),count(0));
       row.onclick=()=>{ selected=b.bjId; el('details').classList.add('visible'); render(); };
     }
     existing.delete(b.bjId);
@@ -36,6 +36,7 @@ function renderRanking(id, rows, field, movementBaseline = null) {
     }
     setText(row.children[1],b.name);
     const title=state.rankTitles?.[String(i+1)] || '';
+    row.children[2].className=`rank-title-badge rank-title-${i+1}`;
     setText(row.children[2],title);
     if(row.children[2].title!==title) row.children[2].title=title;
     const amount=format(b[field]);
