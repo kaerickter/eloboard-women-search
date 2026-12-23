@@ -190,6 +190,8 @@ const CCTV_ACTIVE_STREAM_MS = 30 * 1000;
 const CCTV_VIEWER_SESSION_MS = 40 * 1000;
 const tierAdmin = new TierAdmin();
 const spawnDiaryAdmin = new SpawnDiaryAdmin();
+const starwave = CCTV_LOCAL_MODE ? null : require("./starwave/integration.cjs");
+starwave?.boot(() => tierAdmin.pool);
 const playerAnalysisStore = new PlayerAnalysisStore({ pool: tierAdmin.pool });
 let playerAnalysisReady = false;
 let playerAnalysisInitPromise = null;
@@ -4386,6 +4388,7 @@ function lanUrls(port) {
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (url.pathname === "/solo" || url.pathname.startsWith("/solo/")) return soloArchive.handle(req, res);
+  if (starwave && (url.pathname === "/starwave" || url.pathname.startsWith("/starwave/"))) return starwave.handle(req,res);
   const isCctvOnlyPath = /^\/cctv(?:\.(?:html|css|js)|\/)/.test(url.pathname) ||
     url.pathname === "/api/cctv" ||
     url.pathname.startsWith("/api/cctv/");

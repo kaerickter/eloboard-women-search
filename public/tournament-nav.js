@@ -145,7 +145,15 @@
   css.rel = 'stylesheet';
     css.href = './tournament-nav.css?v=20261210-hide-matchup-university';
   document.head.append(css);
-  function setupMenus() { setupTournamentMenu(); setupCalculatorMenu(); setupBroadcastMenu(); }
+  function setupMenus() {
+    setupTournamentMenu(); setupCalculatorMenu(); setupBroadcastMenu();
+    const nav=document.querySelector('.site-nav');
+    if(nav && !nav.querySelector('a[href="/starwave/"]')){
+      const link=document.createElement('a');
+      link.href='/starwave/'; link.className='site-tab'; link.textContent='별풍선 집계 🔒';
+      nav.append(link);
+    }
+  }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', setupMenus);
   else setupMenus();
 })();

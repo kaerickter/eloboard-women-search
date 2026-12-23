@@ -6,4 +6,4 @@ http.createServer=function(...args){const index=typeof args[0]==='function'?0:1;
 require('../server.js');
 
 let stopping=false;
-for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{if(stopping)return;stopping=true;const deadline=setTimeout(()=>process.exit(1),8000);deadline.unref();Promise.resolve(archive.close()).then(()=>process.exit(0),()=>process.exit(1));});
+for(const signal of ['SIGTERM','SIGINT'])process.on(signal,()=>{if(stopping)return;stopping=true;const deadline=setTimeout(()=>process.exit(1),8000);deadline.unref();Promise.allSettled([archive.close(),require('../starwave/integration.cjs').close()]).then(results=>process.exit(results.some(r=>r.status==='rejected')?1:0));});
