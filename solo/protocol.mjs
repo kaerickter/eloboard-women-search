@@ -31,7 +31,8 @@ async function getLiveInfo(bjId) {
   if (!response.ok) throw new Error('SOOP 방송 상태 확인에 연결하지 못했습니다.');
   const payload = await response.json();
   const info = payload.CHANNEL || payload.channel || payload;
-  if (Number(info.RESULT) !== 1 || !info.BNO) throw new BroadcastOfflineError();
+  if (String(info.RESULT)==='0') throw new BroadcastOfflineError();
+  if (Number(info.RESULT)!==1 || !(Number(info.BNO)>0)) throw Error('SOOP 방송 상태 확인 실패');
   if (!info.CHATNO || !info.FTK) throw new Error('생방송 채팅 연결 정보가 아직 준비되지 않았습니다.');
   return info;
 }

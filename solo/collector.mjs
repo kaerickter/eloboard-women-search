@@ -20,16 +20,45 @@ export class Collector {
   schedule(ms=30000){clearTimeout(this.timer);if(this.enabled)this.timer=setTimeout(()=>this.check(),Number(process.env.SOLO_CHECK_MS||ms));this.timer?.unref();}
   disconnect(){this.generation++;clearTimeout(this.timer);clearInterval(this.heartbeat);clearInterval(this.leaseTimer);const old=this.socket;this.socket=null;old?.terminate();}
   async enable(enabled){await this.store.enable(enabled);this.disconnect();this.enabled=enabled;this.status(enabled?'waiting':'paused');if(enabled)void this.check();else{await this.queue;await this.store.release();}}
+  async verifyRoom(ws,info){
+    try{
+      const next=await getLiveInfo(this.bjId);
+      if(this.socket!==ws)return;
+      this.runtime.lastCheckedAt=new Date().toISOString();
+      if(String(next.BNO)!==String(info.BNO)||String(next.CHATNO)!==String(info.CHATNO))ws.terminate();
+    }catch(e){
+      if(this.socket===ws&&e instanceof BroadcastOfflineError)ws.terminate();
+    }
+  }
+  async offline(gen){
+    const id=this.runtime.sessionId||await this.store.openSession?.();
+    if(gen!==this.generation)return;
+    if(id||this.expectedBno){
+      if(!this.offlineConfirmed){this.offlineConfirmed=true;this.schedule(5000);return;}
+      await this.queue;
+      if(gen!==this.generation)return;
+      if(!await this.store.lease()){this.schedule(15000);return;}
+      try{if(id&&gen===this.generation)await this.store.end(id);}
+      finally{await this.store.release();}
+      if(gen!==this.generation)return;
+      this.runtime.sessionId=null;
+    }
+    if(this.expectedBno){this.enabled=false;this.status('completed');await this.onEnd?.();}
+    else {this.status('waiting');this.schedule();}
+  }
   async check(){
     if(!this.enabled||this.busy||this.socket)return;this.busy=true;const gen=this.generation;
     try{
       this.runtime.lastCheckedAt=new Date().toISOString();const info=await getLiveInfo(this.bjId);if(gen!==this.generation)return;
+      this.offlineConfirmed=false;
       if(this.expectedBno&&String(info.BNO)!==this.expectedBno){this.enabled=false;await this.store.end();await this.store.release();this.status('completed');await this.onEnd?.();return;}
       if(!await this.store.lease()){this.status('standby');this.schedule(30000);return;}
       const session=await this.store.session(info);if(gen!==this.generation)return;this.runtime.sessionId=session.id;this.status('connecting');
       const endpoint=process.env.NODE_ENV==='test'&&process.env.SOLO_TEST_SOCKET?process.env.SOLO_TEST_SOCKET:`wss://${info.CHDOMAIN||info.CHIP}${info.CHPT?':'+(Number(info.CHPT)+1):''}/Websocket/${info.BJID||this.bjId}`;
       const ws=new WebSocket(endpoint,'chat',{origin:'https://play.sooplive.co.kr',handshakeTimeout:12000,headers:{referer:`https://play.sooplive.co.kr/${this.bjId}/${info.BNO}`}});this.socket=ws;let alive=Date.now();
       ws.on('open',()=>{if(gen!==this.generation)return;ws.send(makePacket(1,[info.FTK,'',16]));this.heartbeat=setInterval(()=>{if(Date.now()-alive>90000)return ws.terminate();if(ws.readyState===WebSocket.OPEN){ws.send(makePacket(0));ws.ping();}},30000);this.leaseTimer=setInterval(async()=>{try{if(!await this.store.lease())ws.terminate();}catch(e){this.status('error','DB 연결 확인 중');ws.terminate();}},30000);});
+      const watch=setInterval(()=>void this.verifyRoom(ws,info),30000);
+      ws.once('close',()=>clearInterval(watch));
       const joinTimer=setTimeout(()=>{if(gen===this.generation&&this.runtime.status!=='connected')ws.terminate();},20000);joinTimer.unref?.();ws.on('close',()=>clearTimeout(joinTimer));
       ws.on('pong',()=>alive=Date.now());
       ws.on('message',data=>{if(gen!==this.generation)return;alive=Date.now();const p=parsePacket(data);
@@ -43,6 +72,15 @@ export class Collector {
           if([18,33,105].includes(p.serviceCode)){if(p.serviceCode===105&&p.fields[1]!==this.bjId)return;const offset=p.serviceCode===105?1:0,count=Number(p.fields[3+offset]);if(!Number.isSafeInteger(count)||count<=0)return;kind='regular';payload={donorId:String(p.fields[1+offset]||''),donor:String(p.fields[2+offset]||p.fields[1+offset]||'익명'),count,serviceCode:p.serviceCode,...(p.serviceCode===105?{giftType:'video'}:{})};}
           else if(p.serviceCode===87){const count=Number(p.fields[9]);if(p.fields[1]!==this.bjId||!Number.isSafeInteger(count)||count<=0||p.fields[6])return;kind='adballoon';payload={donorId:String(p.fields[2]||''),donor:String(p.fields[3]||p.fields[2]||'익명'),count,serviceCode:87};const message=[p.fields[4],p.fields[5]].map(x=>String(x||'').trim()).filter(Boolean).join(' ');if(message)payload.message=[...message].slice(0,128).join('');const packetId=Buffer.from(data).subarray(14,50).toString('utf8');if(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(packetId)&&packetId!=='00000000-0000-0000-0000-000000000000')key=this.bjId+':adballoon:'+packetId;}
           else if(p.serviceCode===5){const fields=p.fields,message=[...String(fields[0]||'').replace(/[\u0000-\u001f\u007f]/g,' ').trim()].slice(0,128).join(''),chatType=Number(fields[3]||0),donorId=String(fields[1]||'');if(!message||!donorId||chatType===1||chatType===2)return;kind='gift-message';payload={donorId,message};}
+          else if(p.serviceCode===86){
+            const [channel,donorId,donor,amount]=p.fields;
+            const count=Number(amount);
+            if(channel!==this.bjId||!Number.isSafeInteger(count)||count<=0||(!donorId&&!donor))return;
+            const packetId=Buffer.from(data).subarray(14,50).toString('utf8');
+            if(/^[0-9a-f]{8}-[0-9a-f-]{27}$/i.test(packetId)&&packetId!=='00000000-0000-0000-0000-000000000000')key=this.bjId+':vod:'+packetId;
+            kind='regular';
+            payload={donorId:donorId||'',donor:donor||donorId,count,serviceCode:86,giftType:'vod'};
+          }
           else if(p.serviceCode===107){const gift=stationAdballoon(p.fields,this.bjId,session.id);if(!gift)return;({kind,payload,key}=gift);}
           else if(p.serviceCode===121){let e;try{e=JSON.parse(p.fields[0]);}catch{return;}if(e.is_relay===true||(e.bj_id&&e.bj_id!==this.bjId))return;
             const earned=e.type==='SETTLE';if(earned){if((!e.uuid&&!/^\d+$/.test(String(e.key)))||!Number.isSafeInteger(e.settle_count)||e.settle_count<=0)return;}else if(!e.uuid||!/^\d+$/.test(String(e.key)))return;
@@ -58,7 +96,14 @@ export class Collector {
       });
       ws.on('error',e=>{if(gen===this.generation)this.status('error',e.message);});
       ws.on('close',()=>{if(gen!==this.generation)return;clearInterval(this.heartbeat);clearInterval(this.leaseTimer);this.socket=null;if(this.runtime.status!=='error')this.status('reconnecting');this.schedule(5000);});
-    }catch(e){if(gen!==this.generation)return;if(e instanceof BroadcastOfflineError){if(this.runtime.sessionId||this.expectedBno){await this.queue;await this.store.end();this.runtime.sessionId=null;await this.store.release();}if(this.expectedBno){this.enabled=false;this.status('completed');await this.onEnd?.();}else this.status('waiting');}else this.status('error',e.message);this.schedule(e instanceof BroadcastOfflineError?30000:15000);}
+    }catch(e){
+      if(gen!==this.generation)return;
+      if(e instanceof BroadcastOfflineError){
+        try{return await this.offline(gen);}catch(err){e=err;}
+      }
+      this.offlineConfirmed=false;
+      this.status('error',e.message);this.schedule(15000);
+    }
     finally{this.busy=false;if(gen!==this.generation)this.schedule(100);}
   }
   async close(){this.enabled=false;this.disconnect();await this.queue;await this.store.close();}

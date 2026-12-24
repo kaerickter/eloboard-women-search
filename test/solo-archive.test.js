@@ -27,7 +27,7 @@ test('후원기록실 비밀번호 보호, 로그인, API, 304 응답, 로그아
   const {createApp}=await load('web.mjs');
   let reads=0,deleted=[];const store={revision:1,deleteSession:async id=>{deleted.push(id);store.revision++;return id==='stored-session';},init:async()=>true,report:async()=>{reads++;return{sessions:[],donors:[],totals:{total:0}};},export:async()=>({events:[]})};
   const collector={runtime:{status:'waiting'},status(){},check(){},enable:async value=>{collector.enabled=value;},close:async()=>{}};
-  const app=await createApp({store,collector,password:'test-password-only'}),server=http.createServer(app.handle);server.listen(0,'127.0.0.1');await once(server,'listening');
+  const app=await createApp({store,collector,usage:{snapshot:{level:'danger',percent:1.15}},password:'test-password-only'}),server=http.createServer(app.handle);server.listen(0,'127.0.0.1');await once(server,'listening');
   const base='http://127.0.0.1:'+server.address().port;
   try{
     const page=await(await fetch(base+'/solo/')).text();assert.match(page,/type="password"/);assert.doesNotMatch(page,/class="metrics"/);
@@ -36,10 +36,12 @@ test('후원기록실 비밀번호 보호, 로그인, API, 304 응답, 로그아
     assert.equal((await post('login',{password:'wrong'})).status,401);
     const auth=await post('login',{password:'test-password-only'}),cookie=auth.headers.get('set-cookie').split(';')[0];assert.match(auth.headers.get('set-cookie'),/HttpOnly/);
     const content=await(await fetch(base+'/solo/',{headers:{cookie}})).text();assert.match(content,/class="metrics"/);
+    assert.match(content,/별풍선 집계/);
     const first=await fetch(base+'/solo/api/report',{headers:{cookie}});assert.equal(first.status,200);const etag=first.headers.get('etag');
     assert.equal((await fetch(base+'/solo/api/report',{headers:{cookie,'if-none-match':etag}})).status,304);assert.equal(reads,1);
     assert.equal((await post('api/monitor',{enabled:false},cookie,'https://evil.example')).status,403);
     assert.equal((await post('api/monitor',{enabled:false},cookie)).status,200);assert.equal(collector.enabled,false);
+    assert.equal((await post('api/monitor',{enabled:true},cookie)).status,200);assert.equal(collector.enabled,true);
     assert.equal((await post('api/session/delete',{id:'stored-session',confirm:true})).status,401);
     assert.equal((await post('api/session/delete',{id:'stored-session',confirm:true},cookie,'https://evil.example')).status,403);
     assert.equal((await post('api/session/delete',{id:'stored-session'},cookie)).status,400);
@@ -53,7 +55,7 @@ test('후원기록실 비밀번호 보호, 로그인, API, 304 응답, 로그아
 });
 test('수집기: 오프라인 대기 → 채팅 입장 → 세 종류 후원과 순서 보존',async()=>{
   const {WebSocketServer}=require('ws');let live=false,peer,lease=true;
-  const mock=http.createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({CHANNEL:live?{RESULT:1,BNO:100,CHATNO:5,FTK:'secret',BJID:'2ahgo1203'}:{RESULT:-1}}));});mock.listen(0,'127.0.0.1');await once(mock,'listening');
+  const mock=http.createServer((req,res)=>{res.setHeader('content-type','application/json');res.end(JSON.stringify({CHANNEL:live?{RESULT:1,BNO:100,CHATNO:5,FTK:'secret',BJID:'2ahgo1203'}:{RESULT:0}}));});mock.listen(0,'127.0.0.1');await once(mock,'listening');
   const wss=new WebSocketServer({port:0,host:'127.0.0.1'});await once(wss,'listening');
   const previous={...process.env};process.env.SOLO_LIVE_API='http://127.0.0.1:'+mock.address().port;process.env.SOLO_TEST_SOCKET='ws://127.0.0.1:'+wss.address().port;process.env.NODE_ENV='test';process.env.SOLO_CHECK_MS='40';
   // Cache-bust protocol import before collector is loaded (the other test doesn't use network).
@@ -72,6 +74,9 @@ test('수집기: 오프라인 대기 → 채팅 입장 → 세 종류 후원과 
     const vod=protocol.makePacket(86,['2ahgo1203','vod-fan','VOD팬',1,'unused-file',0,'5','ko','']);vod.write('22222222-2222-4222-8222-222222222222',14,'utf8');peer.send(vod);peer.send(vod);
     peer.send(protocol.makePacket(86,['other','foreign','다른방',100]));peer.send(protocol.makePacket(86,['2ahgo1203','bad','잘못된 수량',0]));peer.send(protocol.makePacket(86,['2ahgo1203','bad','잘못된 수량',-1]));
     await wait(()=>rows.length===8);assert.deepEqual(rows.map(r=>r.kind),['regular','challenge','challenge','battle','battle-settle','adballoon','regular','regular']);assert.equal(rows[7].p.count,1);assert.equal(rows[7].p.donorId,'vod-fan');assert.equal(rows[7].p.donor,'VOD팬');assert.equal(rows[7].p.serviceCode,86);assert.equal(rows[7].p.giftType,'vod');assert.ok(!JSON.stringify(rows).includes('unused-file'));assert.equal(rows[6].p.count,55);assert.equal(rows[6].p.donorId,'video-fan');assert.equal(rows[6].p.giftType,'video');assert.equal(rows[4].p.settle_count,2177);assert.equal(rows[5].p.count,17);assert.equal(rows[5].p.donorId,'ad-fan');assert.equal(rows[0].p.count,10);assert.ok(c.runtime.lastEventAt);assert.ok(!JSON.stringify(rows).includes('secret'));
+    live=false;await c.verifyRoom(c.socket,{BNO:100,CHATNO:5});
+    await wait(()=>c.runtime.status==='waiting'&&!c.runtime.sessionId);
+    live=true;
     await c.enable(false);assert.equal(c.runtime.status,'paused');
     let ended=0;const guestRows=[];const guest=new Collector({...store,record:async(s,k,p)=>{guestRows.push({k,p});return true;}},{bjId:'guest_bj',bno:100,onEnd:async()=>ended++});
     try{await guest.enable(true);await wait(()=>guest.runtime.status==='connected');send({...e,bj_id:'guest_bj',uuid:'guest-mission'});await wait(()=>guestRows.length===1);assert.equal(guestRows[0].p.bj_id,'guest_bj');live=false;peer.close();await wait(()=>guest.runtime.status==='completed');assert.equal(guest.enabled,false);assert.equal(ended,1);}finally{await guest.close();}

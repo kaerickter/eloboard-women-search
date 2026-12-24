@@ -2,6 +2,7 @@ import {applyScreenshotCorrection,applyAdballoonCorrection20261113} from './corr
 import {applyVodScreenshotCorrection} from './correction-20261031.mjs';
 import {applyNovemberScreenshotCorrection} from './correction-20261108.mjs';
 import {applyDecember10ScreenshotCorrection} from './correction-20261210.mjs';
+import {restoreDecember24} from './correction-20261224.mjs';
 import pg from 'pg';
 import {randomUUID} from 'node:crypto';
 import {applyMission,accountingView} from './mission-accounting.mjs';
@@ -36,6 +37,8 @@ export class Store {
     await applyVodScreenshotCorrection(this.pool);
     await applyNovemberScreenshotCorrection(this.pool);
     await applyDecember10ScreenshotCorrection(this.pool);
+    try{await restoreDecember24(this.pool);}
+    catch(e){console.error('12/24 사진 보정 확인 필요:',e.message);}
     try { await initRecordBot(this.pool); }
     catch (error) { this.recordBotError = error.message; console.error('전적 자동답변 저장소 준비 실패:', error); }
     await applyAdballoonCorrection20261113(this.pool);
@@ -72,7 +75,14 @@ export class Store {
       const s=(await c.query(`INSERT INTO solo_archive.sessions(id,bno,name,title,started_at,ended_at,bj_id,source) VALUES($1,$2,$3,$4,now(),NULL,$5,$6) ON CONFLICT(bno) DO UPDATE SET ended_at=NULL RETURNING *`,[randomUUID(),bno,info.BJNICK||this.bjId,info.TITLE||'',this.bjId,this.bjId==='2ahgo1203'?'auto':'manual'])).rows[0];
       await c.query('COMMIT');this.changed();return s;
     }catch(e){await c.query('ROLLBACK');throw e;}finally{c.release();}}
-  async end(){await this.pool.query('UPDATE solo_archive.sessions SET ended_at=now() WHERE bj_id=$1 AND ended_at IS NULL',[this.bjId]);this.changed();}
+  async openSession(){
+    const {rows}=await this.pool.query('SELECT id FROM solo_archive.sessions WHERE bj_id=$1 AND ended_at IS NULL AND deleted_at IS NULL ORDER BY started_at DESC LIMIT 1',[this.bjId]);
+    return rows[0]?.id;
+  }
+  async end(id=null){
+    const r=await this.pool.query('UPDATE solo_archive.sessions SET ended_at=now() WHERE bj_id=$1 AND ended_at IS NULL AND ($2::text IS NULL OR id=$2)',[this.bjId,id]);
+    if(r.rowCount)this.changed();
+  }
   async record(session,kind,payload,eventKey=null){const result=await this.pool.query(`INSERT INTO solo_archive.events(session_id,at,kind,event_key,payload) SELECT $1,now(),$2,$3,$4 WHERE EXISTS(SELECT 1 FROM solo_archive.lease WHERE $6='2ahgo1203' AND id=1 AND owner=$5 AND expires_at>now() UNION ALL SELECT 1 FROM solo_archive.target_leases WHERE bj_id=$6 AND owner=$5 AND expires_at>now()) ON CONFLICT(event_key) DO NOTHING`,[session.id,kind,eventKey,JSON.stringify(payload),this.owner,this.bjId]);if(result.rowCount){this.changed();return true;}if(eventKey&&(await this.pool.query('SELECT 1 FROM solo_archive.events WHERE event_key=$1',[eventKey])).rowCount)return false;throw Error('수집기 저장 잠금 만료');}
   async saveChat(sessionId,chat){
     await this.pool.query(`INSERT INTO solo_archive.chat(receipt,session_id,at,nick,uid,message)

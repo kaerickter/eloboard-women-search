@@ -25,7 +25,7 @@ export async function createApp(options={}) {
   async function restoreManual(target){const c=new Collector(store.scope(target.bj_id),{bjId:target.bj_id,bno:target.bno,onEnd:()=>store.stopManual(target.bj_id)});manual.set(target.bj_id,{name:target.name,bno:target.bno,collector:c});c.enabled=collector.enabled;c.status(c.enabled?'starting':'paused');if(c.enabled)void c.check();return c;}
   for(const target of await store.manualTargets?.()||[])await restoreManual(target);
   async function pauseAll(value){await collector.enable(value);for(const m of manual.values())if(m.collector.runtime.status!=='completed')await m.collector.enable(value);}
-  const usage=options.usage||new UsageMonitor(store,{onDanger:()=>pauseAll(false)});if(options.usage!==false)await usage.start?.();
+  const usage=options.usage||new UsageMonitor(store);if(options.usage!==false)await usage.start?.();
   const sign=data=>createHmac('sha256',key).update(data).digest('base64url');
   function valid(req){const raw=(req.headers.cookie||'').split(';').map(x=>x.trim()).find(x=>x.startsWith('solo_session='))?.slice(13)||'';const [time,mac]=raw.split('.');const expected=sign(time||'');return !!mac&&mac.length===expected.length&&timingSafeEqual(Buffer.from(mac),Buffer.from(expected))&&Number(time)>Date.now();}
   function send(req,res,code,value,type='application/json; charset=utf-8',headers={}){let data=Buffer.from(type.startsWith('application/json')?JSON.stringify(value):value);res.setHeader('cache-control','no-store');res.setHeader('x-content-type-options','nosniff');res.setHeader('referrer-policy','same-origin');if(data.length>1024&&/gzip/.test(req.headers['accept-encoding']||'')){data=gzipSync(data);res.setHeader('content-encoding','gzip');res.setHeader('vary','Accept-Encoding');}res.writeHead(code,{'content-type':type,'content-length':data.length,...headers});res.end(data);}
@@ -88,7 +88,7 @@ export async function createApp(options={}) {
       }
       if(p==='/api/session/delete'&&req.method==='POST'){const b=await body(req);if(typeof b.id!=='string'||!b.id||b.id.length>100||b.confirm!==true)return send(req,res,400,{error:'삭제할 방송과 확인 여부를 확인해 주세요.'});if([collector,...[...manual.values()].map(m=>m.collector)].some(c=>c.enabled&&c.runtime.sessionId===b.id))return send(req,res,409,{error:'현재 수집 중인 회차입니다. 먼저 수집을 일시정지하거나 종료해 주세요.'});if(!await store.deleteSession(b.id))return send(req,res,404,{error:'이미 삭제됐거나 없는 방송 기록입니다.'});return send(req,res,200,{ok:true});}
       if(p==='/api/preview'&&req.method==='GET')return send(req,res,200,previewReport());
-      if(p==='/api/monitor'&&req.method==='POST'){const b=await body(req);if(typeof b.enabled!=='boolean')throw Error('감시 설정을 확인해 주세요.');if(b.enabled&&(usage.snapshot?.level==='danger'||usage.snapshot?.percent>=.9))return send(req,res,409,{error:'전송량이 무료 한도의 90% 이상입니다. 사용량을 확인한 뒤 다음 달 다시 켜주세요.'});await pauseAll(b.enabled);return send(req,res,200,{ok:true});}
+      if(p==='/api/monitor'&&req.method==='POST'){const b=await body(req);if(typeof b.enabled!=='boolean')throw Error('감시 설정을 확인해 주세요.');await pauseAll(b.enabled);return send(req,res,200,{ok:true});}
       if((p==='/api/report'||p==='/api/export'||p==='/api/backup')&&req.method==='GET'){
         const from=url.searchParams.get('from')||'',to=url.searchParams.get('to')||'',id=url.searchParams.get('session')||'';
         if([from,to].some(x=>x&&!/^\d{4}-\d{2}-\d{2}$/.test(x))||(from&&to&&from>to))throw Error('조회 기간을 확인해 주세요.');
