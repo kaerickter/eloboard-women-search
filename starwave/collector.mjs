@@ -11,7 +11,7 @@ const BODY_DIVIDER = String.fromCharCode(12);
 const ZERO_UUID = '00000000-0000-0000-0000-000000000000';
 const sockets = new Map();
 const reconnectTimers = new Map();
-const connecting = new Set();
+const connecting = new Map();
 
 const OFFLINE_RETRY_MS = Number(process.env.STARWAVE_OFFLINE_RETRY_MS || 30000);
 const ERROR_RETRY_MS = 15000;
@@ -29,8 +29,11 @@ export function revision(){return version}
 export function publish(save=true){version++;if(save)changed()}
 export function shutdown(){
   state.collecting=false;
+  connecting.clear();
   for(const id of reconnectTimers.values()) clearTimeout(id);
+  reconnectTimers.clear();
   for(const socket of sockets.values())socket.terminate();
+  sockets.clear();
 }
 function updateBroadcast(bjId, patch) {
   state.broadcasts = state.broadcasts.map((item) => item.bjId === bjId ? { ...item, ...patch } : item);
@@ -100,7 +103,8 @@ async function getLiveInfo(bjId) {
   if (!response.ok) throw new Error('SOOP 방송 상태 확인에 연결하지 못했습니다.');
   const payload = await response.json();
   const info = payload.CHANNEL || payload.channel || payload;
-  if (Number(info.RESULT) !== 1 || !info.BNO) throw new BroadcastOfflineError();
+  if (String(info.RESULT) === '0') throw new BroadcastOfflineError();
+  if (Number(info.RESULT) !== 1 || !(Number(info.BNO)>0)) throw Error('방송 번호 확인 실패');
   if (!info.CHATNO || !info.FTK) throw new Error('생방송 채팅 연결 정보가 아직 준비되지 않았습니다.');
   return info;
 }
@@ -143,19 +147,57 @@ function scheduleReconnect(bjId, delay) {
   }, delay));
 }
 
-async function connectBroadcast(bjId) {
+// A chat socket can remain open after a broadcaster switches to a new room.
+function watchRoom(bjId, socket, info) {
+  let timer, offline=false;
+  const current=()=>state.collecting && sockets.get(bjId)===socket && socket.readyState===WebSocket.OPEN;
+  function schedule(ms){
+    timer=setTimeout(check,ms);
+  }
+  async function check(){
+    if(!current())return;
+    let next;
+    try {
+      next=await getLiveInfo(bjId);
+    } catch(error) {
+      if(!current())return;
+      // Never disconnect a healthy room on a transient lookup failure.
+      if(!(error instanceof BroadcastOfflineError)){offline=false;return schedule(30000)}
+      if(!offline){offline=true;return schedule(5000)}
+      sockets.delete(bjId);
+      socket.terminate();
+      updateBroadcast(bjId,{status:'waiting',broadNo:0,error:undefined});
+      scheduleReconnect(bjId,OFFLINE_RETRY_MS);
+      return;
+    }
+    if(!current())return;
+    offline=false;
+    if(String(next.BNO)===String(info.BNO) && String(next.CHATNO)===String(info.CHATNO))return schedule(30000);
+    // Invalidate callbacks from the old room before accepting the new one.
+    sockets.delete(bjId);
+    socket.terminate();
+    void connectBroadcast(bjId,next);
+  }
+  socket.once('close',()=>clearTimeout(timer));
+  schedule(5000+Math.floor(Math.random()*25000));
+}
+
+async function connectBroadcast(bjId, freshInfo) {
   if (!state.collecting || sockets.has(bjId) || connecting.has(bjId)) return;
-  connecting.add(bjId);
-  updateBroadcast(bjId, { status: 'connecting', error: undefined });
+  const attempt=Symbol();
+  connecting.set(bjId,attempt);
+  updateBroadcast(bjId, { status: 'connecting', broadNo:0, error: undefined });
   try {
-    const info = await getLiveInfo(bjId);
-    if (!state.collecting || !state.broadcasts.some((item) => item.bjId === bjId)) return;
+    const info = freshInfo ?? await getLiveInfo(bjId);
+    if (connecting.get(bjId)!==attempt || !state.collecting || !state.broadcasts.some((item) => item.bjId === bjId)) return;
     const domain = info.CHDOMAIN || info.CHIP;
     const port = info.CHPT ? `:${Number(info.CHPT) + 1}` : '';
     const url = `wss://${domain}${port}/Websocket/${info.BJID || bjId}`;
     const socket = new WebSocket(url, 'chat', { origin: 'https://play.sooplive.co.kr', handshakeTimeout: 12000, headers: { referer: `https://play.sooplive.co.kr/${bjId}/${info.BNO}` } });
     sockets.set(bjId, socket);
     let keepalive;
+    let joined=false;
+    const joinDeadline=setTimeout(()=>socket.terminate(),20000);
 
     socket.on('open', () => {
       setTimeout(() => socket.readyState === WebSocket.OPEN && socket.send(makePacket(1, [info.FTK, '', 16])), 1000);
@@ -174,6 +216,10 @@ async function connectBroadcast(bjId) {
         return;
       }
       if (packet.serviceCode === 2 && packet.retCode === 0) {
+        if(joined)return;
+        joined=true;
+        clearTimeout(joinDeadline);
+        watchRoom(bjId,socket,info);
         updateBroadcast(bjId, { status: 'connected', broadNo: Number(info.BNO), name: info.BJNICK || info.BJID || bjId, title: info.TITLE || 'SOOP LIVE', error: undefined });
         return;
       }
@@ -189,6 +235,7 @@ async function connectBroadcast(bjId) {
     });
     socket.on('error', (error) => sockets.get(bjId)===socket && updateBroadcast(bjId, { status: 'error', error: error.message }));
     socket.on('close', () => {
+      clearTimeout(joinDeadline);
       clearInterval(keepalive);
       if(sockets.get(bjId)!==socket)return;
       sockets.delete(bjId);
@@ -197,12 +244,13 @@ async function connectBroadcast(bjId) {
       scheduleReconnect(bjId, 4000);
     });
   } catch (error) {
+    if(connecting.get(bjId)!==attempt)return;
     if (!state.collecting || !state.broadcasts.some((item) => item.bjId === bjId)) return;
     const offline = error instanceof BroadcastOfflineError;
     updateBroadcast(bjId, offline ? { status: 'waiting', broadNo: 0, error: undefined } : { status: 'error', error: error instanceof Error ? error.message : '연결 오류' });
     scheduleReconnect(bjId, offline ? OFFLINE_RETRY_MS : ERROR_RETRY_MS);
   } finally {
-    connecting.delete(bjId);
+    if(connecting.get(bjId)===attempt)connecting.delete(bjId);
   }
 }
 
@@ -214,6 +262,7 @@ function startCollecting(save=true) {
 
 function stopCollecting() {
   state.collecting = false;
+  connecting.clear();
   for (const timer of reconnectTimers.values()) clearTimeout(timer);
   reconnectTimers.clear();
   for (const socket of sockets.values()) socket.close(1000, 'collection stopped');
@@ -263,6 +312,7 @@ export async function handle(req,res,url,reply,readJson) {
     }
     if (req.method === 'DELETE' && url.pathname.startsWith('/api/broadcasts/')) {
       const bjId = decodeURIComponent(url.pathname.split('/').pop());
+      connecting.delete(bjId);
       reconnectTimers.has(bjId) && clearTimeout(reconnectTimers.get(bjId));
       reconnectTimers.delete(bjId);
       sockets.get(bjId)?.close(1000, 'removed');
