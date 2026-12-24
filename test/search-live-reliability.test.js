@@ -28,7 +28,8 @@ test("검색 API는 제한 병렬 조회, 요청 합치기, 캐시 대체 응답
   assert.match(source, /mapConcurrent\(remainingPages, 6, fetchBoardPage\)/);
   assert.match(source, /mapConcurrent\(remainingPages, 6, fetchBjListPage\)/);
   assert.match(source, /return \{ \.\.\.cached\.data, stale: true \}/);
-  assert.match(source, /searchPlayerCandidates\(query\)/);
+  assert.match(source, /searchAllPlayerCandidates\(query, force\)/);
+  assert.match(source, /searchAllPlayerCandidates\(query, true\)/);
   assert.match(source, /resultState: query \? \(profile \? "found" : "empty"\)/);
 });
 
@@ -39,12 +40,57 @@ test("LIVE 상태는 서버 캐시와 15초 폴링을 사용하고 변경 때만
   assert.match(client, /LIVE_POLL_MS = 15000/);
   assert.match(client, /scheduleLivePoll\(\)/);
   assert.match(client, /if \(changed\) render\(\)/);
-  assert.match(client, /if \(force\) params\.set\("refresh", "1"\)/);
+  assert.match(client, /if \(force\) \{\s*await loadLive\(true\)/);
+  assert.match(server, /body\.refresh === true/);
   assert.match(client, /safeExternalUrl\(live\?\.broadcastUrl \|\| player\.profileUrl\)/);
   assert.doesNotMatch(client, /live-status\?refresh=1&names=/);
   assert.match(server, /LIVE_CACHE_MS = 1000 \* 15/);
   assert.match(server, /liveStatusPromises\.has\(key\)/);
-  assert.match(server, /mapConcurrent\(prioritizedNames, 24/);
+  assert.match(server, /mapConcurrent\(prioritizedNames, 10,/);
+});
+
+function implementation(source, name) {
+  const fn = source.match(new RegExp("^(?:async )?function " + name + "[(][\\s\\S]*?^}", "m"));
+  assert.ok(fn, name);
+  return fn[0];
+}
+
+test("남녀 검색: 동시 요청 합치기, 캐시, 강제 재조회와 남성 검색 대체", async () => {
+  const server = read("server.js");
+  const functions = ["normalizeName","reuseShortResult","searchAllPlayerCandidates","searchAllPlayerCandidatesUncached"];
+  let calls=0;
+  const search = new Function("searchPlayerCandidates","searchMenPlayerDirect","searchMenPlayerCandidates",
+    "const playerCandidateResults=new Map(), playerCandidateRequests=new Map();\n"+
+    functions.map(n=>implementation(server,n)).join("\n")+"\nreturn searchAllPlayerCandidates;")(
+      async name=>{calls++;return name==="이아깽"?[{name}]:[];},
+      async name=>name==="조기석"?[{name}]:[],
+      async name=>name==="유영진"?[{name}]:[]);
+  await Promise.all([search("이아깽"),search("이아깽")]);
+  assert.equal((await search("이아깽"))[0].name,"이아깽");
+  assert.equal(calls,1);
+  await search("이아깽",true);
+  assert.equal(calls,2);
+  for(const name of ["조기석","유영진"])assert.equal((await search(name))[0].name,name);
+  assert.deepEqual(await search("없는선수"),[]);
+});
+
+test("LIVE 자동·수동 조회는 350명 상한을 지키고 마지막 선수까지 합친다",async()=>{
+  const source=read("public/tiers.js");
+  const calls=[];
+  const lookup=new Function("fetch",["keyOf","fetchLiveBatch","fetchLiveStatuses"]
+    .map(n=>implementation(source,n)).join("\n")+"\nreturn fetchLiveStatuses;")(async (url,options)=>{
+      assert.equal(url,"/api/live-status");
+      assert.equal(options.method,"POST");
+      const {names,refresh}=JSON.parse(options.body);
+      calls.push([names.length,refresh]);
+      return {ok:true,json:async()=>({statuses:names.map(name=>({name,isLive:true}))})};
+    });
+  const names=Array.from({length:351},(_,i)=>"선수"+i);
+  assert.equal((await lookup(names.slice(0,346))).size,346);
+  const result=await lookup([...names,names[0]],true);
+  assert.equal(result.size,351);
+  assert.equal(result.get("선수350").isLive,true);
+  assert.deepEqual(calls,[[346,false],[350,true],[1,true]]);
 });
 
 test("사용자가 검증한 LIVE 방송 ID를 고정 별칭과 채널 캐시에 동일하게 유지한다", () => {

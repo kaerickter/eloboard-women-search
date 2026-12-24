@@ -1121,10 +1121,9 @@ function syncProfileAnimations() {
   const canAnimate = document.visibilityState === "visible" && !reducedMotion.matches;
   const candidates = canAnimate
     ? photos.filter((image) => {
-        if (!image.dataset.animatedSrc) return false;
+        if (!image.dataset.animatedSrc || image.dataset.inView !== "1") return false;
         const card = image.closest(".player-card");
         if (card?.classList.contains("is-live")) return true;
-        if (image.dataset.inView !== "1") return false;
         return card?.classList.contains("is-open") ||
           card?.classList.contains("is-hovered") ||
           card?.matches(":focus-within");
@@ -1481,6 +1480,17 @@ async function loadLive(force = false) {
 }
 
 async function fetchLiveStatuses(names, force = false) {
+  const uniqueNames = [...new Set(names)];
+  const statuses = new Map();
+  // The live-status endpoint accepts at most 350 names per request.
+  for (let offset = 0; offset < uniqueNames.length; offset += 350) {
+    const batch = await fetchLiveBatch(uniqueNames.slice(offset, offset + 350), force);
+    for (const item of batch.statuses) statuses.set(keyOf(item.name), { ...item, sharedAt: batch.updatedAt });
+  }
+  return statuses;
+}
+
+async function fetchLiveBatch(names, force) {
   const response = await fetch("/api/live-status", {
     method: "POST",
     headers: {
@@ -1492,9 +1502,7 @@ async function fetchLiveStatuses(names, force = false) {
   const data = await response.json();
   if (!response.ok) throw new Error(data.error || "방송 상태를 불러오지 못했습니다.");
   if (!Array.isArray(data.statuses)) throw new Error("LIVE 상태 응답 형식이 올바르지 않습니다.");
-  const statuses = new Map();
-  for (const item of data.statuses || []) statuses.set(keyOf(item.name), { ...item, sharedAt: data.updatedAt });
-  return statuses;
+  return data;
 }
 
 async function refreshTierLive(tier) {
