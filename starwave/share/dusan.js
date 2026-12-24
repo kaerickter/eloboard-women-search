@@ -1,6 +1,8 @@
 const el = id => document.getElementById(id);
 const fmt = value => Number(value || 0).toLocaleString('ko-KR');
-let snapshot = null, etag = '', previous = null, previousRound = '';
+import {reader} from './sync.js';
+const readView=reader('./api/view',7000);
+let snapshot = null, previous = null, previousRound = '';
 const pendingEffects = new Map();
 function clock(end) {
   const seconds = Math.max(0, Math.floor((Date.parse(end) - Date.now()) / 1000));
@@ -66,8 +68,9 @@ function render() {
 }
 async function refresh() {
   try {
-    const response = await fetch('./api/view', { headers: etag ? { 'If-None-Match': etag } : {}, cache: 'no-store', signal: AbortSignal.timeout(7000) });
-    if (response.status !== 304) { if (!response.ok) throw new Error(); snapshot = await response.json(); etag = response.headers.get('etag') || ''; }
+    const result=await readView();
+    if(result.login)throw Error();
+    if(result.changed)snapshot=result.value;
     render();
   } catch { el('status').textContent = '공유 연결 끊김 · 마지막 결과'; }
   setTimeout(refresh, document.hidden ? 2000 : 1000);

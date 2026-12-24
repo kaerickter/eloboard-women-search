@@ -1,4 +1,5 @@
 'use client';
+import {reader} from '../../../share/sync.js';
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { DusanCrown, DusanProfile } from '@/components/dusan-crown';
@@ -35,12 +36,12 @@ export default function DusanPage() {
   useEffect(() => { setDisplayOnly(new URLSearchParams(window.location.search).has('display')); }, []);
   useEffect(() => {
     let cancelled = false;
+    const read=reader(`${API}/api/state`,5000);
     async function refresh() {
       try {
-        const response = await fetch(`${API}/api/state`, { cache: 'no-store', signal: AbortSignal.timeout(5000) });
-        if (!response.ok) throw new Error();
-        const next = await response.json() as State;
-        if (!cancelled) { setState(next); setOnline(true); }
+        const result=await read();
+        if(result.login)return location.reload();
+        if (!cancelled) { if(result.changed)setState(result.value as State); setOnline(true); }
       } catch { if (!cancelled) setOnline(false); }
     }
     void refresh();

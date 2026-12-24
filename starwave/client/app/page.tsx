@@ -1,4 +1,5 @@
 'use client';
+import {reader} from '../../share/sync.js';
 
 import { FormEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { Activity, Antenna, CircleAlert, Gift, Play, Radio, RotateCcw, Search, Sparkles, Square, Trash2, Trophy, Users, X } from 'lucide-react';
@@ -70,13 +71,14 @@ export default function Home() {
 
   useEffect(() => {
     let cancelled = false;
+    const read=reader(`${API}/api/state`);
     async function refresh() {
       try {
-        const response = await fetch(`${API}/api/state`);
-        if(response.status===401)return location.reload();
-        if (!response.ok) throw new Error();
-        const next = await response.json() as CollectorState;
+        const result=await read();
+        if(result.login)return location.reload();
         if (cancelled) return;
+        if(!result.changed){setServerOnline(true);return;}
+        const next=result.value as CollectorState;
         if((next as any).titles)setRankTitles((next as any).titles);
         setBattleEffects(!!(next as any).effects);
         setState({ ...next, donors: next.donors || {}, participants: next.participants || {} });

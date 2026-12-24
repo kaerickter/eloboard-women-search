@@ -6,6 +6,7 @@ import {SpawnDiaryAdmin} from '../spawn-diary-admin.js';
 import {publicState} from './public-view.mjs';
 import * as collector from './collector.mjs';
 import {openStore} from './store.mjs';
+import {diff} from './delta.mjs';
 const root=import.meta.dirname;
 const bootDigest='5d00482764a493e90fb02aa0dd50613e9096ac8050603d75157c03b9ba1b3bd5';
 const digest=buf=>createHash('sha256').update(buf).digest('hex');
@@ -37,9 +38,21 @@ export async function createApp(pool){
   const cache=new Map();
   function encode(kind,build){
     const version=collector.revision();
-    if(cache.get(kind)?.version!==version){
+    const prior=cache.get(kind);
+    if(prior?.version!==version){
       const body=Buffer.from(JSON.stringify(build()));
-      cache.set(kind,{version,body,etag:'"'+digest(body)+'"',gzip:gzipSync(body,{level:1})});
+      const etag='"'+digest(body)+'"';
+      if(prior?.etag===etag){prior.version=version;return prior;}
+      const value=JSON.parse(body);
+      const patch=prior&&diff(prior.value,value);
+      const history=patch?[...prior.history,{from:prior.etag,patch}].slice(-12):[];
+      let bytes=0;
+      for(let i=history.length-1;i>=0;i--){
+        history[i].size??=Buffer.byteLength(JSON.stringify(history[i].patch));
+        bytes+=history[i].size;
+        if(bytes>Math.min(1024*1024,body.length)){history.splice(0,i+1);break;}
+      }
+      cache.set(kind,{version,body,value,history,etag,gzip:gzipSync(body,{level:3})});
     }
     return cache.get(kind);
   }
@@ -54,6 +67,10 @@ export async function createApp(pool){
     url.pathname=p;
     const get=req.method==='GET'||req.method==='HEAD';
     const reply=(code,value,type='application/json; charset=utf-8')=>{
+      if(type.startsWith('application/json')&&value?.broadcasts&&/\bgzip\b/.test(req.headers['accept-encoding']||'')){
+        res.writeHead(code,{'Content-Type':type,'Content-Encoding':'gzip','Vary':'Accept-Encoding'});
+        return res.end(gzipSync(JSON.stringify(value),{level:3}));
+      }
       res.writeHead(code,{'Content-Type':type});
       res.end(type.startsWith('application/json')?JSON.stringify(value):value);
     };
@@ -68,7 +85,27 @@ export async function createApp(pool){
       const item=encode(kind,fn);
       res.setHeader('ETag',item.etag);
       res.setHeader('Cache-Control','private, no-cache');
-      res.setHeader('Vary','Cookie, Accept-Encoding');
+      const base=req.headers['x-starwave-base']?.replace(/^W\//,'');
+      res.setHeader('X-Starwave-Version',item.etag);
+      res.setHeader('Vary','Cookie, Accept-Encoding, X-Starwave-Base');
+      if(base){
+        res.setHeader('Cache-Control','private, no-store');
+        if(base===item.etag){res.writeHead(204);return res.end();}
+        const idx=item.history.findIndex(x=>x.from===base);
+        if(idx>=0){
+          const changes=Buffer.from(JSON.stringify(item.history.slice(idx).map(x=>x.patch)));
+          if(changes.length<item.body.length){
+            res.setHeader('X-Starwave-Delta','1');
+            if(changes.length>900&&/\bgzip\b/.test(req.headers['accept-encoding']||'')){
+              res.setHeader('Content-Encoding','gzip');
+              res.writeHead(200,{'Content-Type':'application/json'});
+              return res.end(gzipSync(changes));
+            }
+            res.writeHead(200,{'Content-Type':'application/json'});
+            return res.end(changes);
+          }
+        }
+      }
       if(req.headers['if-none-match']===item.etag){res.writeHead(304);return res.end()}
       const compressed=/\bgzip\b/.test(req.headers['accept-encoding']||'');
       if(compressed)res.setHeader('Content-Encoding','gzip');
@@ -98,6 +135,7 @@ export async function createApp(pool){
       if(!get||!data.shareToken||!p.startsWith('/view/'+data.shareToken+'/'))return deny();
       const leaf=p.slice(('/view/'+data.shareToken+'/').length);
       if(leaf==='rank.css')return asset('share/rank.css');
+      if(leaf==='sync.js')return asset('share/sync.js');
       if(leaf==='api/view')return stateReply('share',()=>({...publicState(collector.snapshot()),rankTitles:displayTitles(data),battleEffects:data.effects}));
       const file=new Map([['','viewer.html'],['dusan','dusan.html'],['viewer.js','viewer.js'],['dusan.js','dusan.js']]).get(leaf);
       return file?asset('share/'+file):deny();

@@ -36,6 +36,12 @@ test('private collector, saved totals, revocable public view and restart',async 
   await call('/manage/start',{});
   const url=(await (await call('/manage/status')).json()).url.slice('/starwave'.length);
   const view=await (await call(url+'api/view',undefined,'')).json();
+  const shared=origin+'/starwave'+url;
+  const {reader}=await import('./share/sync.js');
+  const refresh=reader(shared+'api/view');
+  assert.deepEqual((await refresh()).value,view);
+  assert.equal((await refresh()).changed,false);
+  assert.equal((await fetch(shared+'sync.js')).status,200);
   assert.equal(view.broadcasts[0].total,71);
   const titles=async()=> (await (await call('/api/state')).json()).titles;
   assert.deepEqual(view.rankTitles,await titles());
@@ -46,8 +52,10 @@ test('private collector, saved totals, revocable public view and restart',async 
   delete edit[4];
   await call('/manage/titles-v2',edit);
   assert.deepEqual((await (await call(url+'api/view',undefined,'')).json()).rankTitles,edit);
+  assert.deepEqual((await refresh()).value.rankTitles,edit);
   assert.ok(!view.shareToken);
   await call('/manage/stop',{});
+  await assert.rejects(refresh());
   assert.equal((await call(url+'api/view',undefined,'')).status,403);
   await app.close();app=await createApp(pool);await login();
   const saved=await (await call('/api/state')).json();

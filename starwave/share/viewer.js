@@ -1,6 +1,8 @@
 const el = id => document.getElementById(id);
 const format = value => Number(value || 0).toLocaleString('ko-KR');
-let state, selected = '', etag = '', all = false, battleRankBaseline = null, battleMovementEnabled = false;
+import {reader} from './sync.js';
+const readView=reader('./api/view');
+let state, selected = '', all = false, battleRankBaseline = null, battleMovementEnabled = false;
 function node(tag, text, cls) { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; }
 function count(value) { const e = node('span', undefined, 'count'); const img = node('img'); img.src='/starwave/balloon-cluster.png'; img.alt=''; e.append(img,document.createTextNode(format(value))); return e; }
 function empty(target, text) { target.replaceChildren(node('p', text, 'empty')); }
@@ -214,8 +216,9 @@ document.addEventListener('visibilitychange',()=>{
 });
 async function refresh() {
   try {
-    const response = await fetch('./api/view', { headers: etag ? { 'If-None-Match': etag } : {}, cache: 'no-store', signal: AbortSignal.timeout(8000) });
-    if (response.status !== 304) { if (!response.ok) throw new Error(); state = await response.json(); etag = response.headers.get('etag') || '';
+    const result=await readView();
+    if(result.login)throw Error();
+    if(result.changed){state=result.value;
       const battleRows=[...state.broadcasts].sort((a,b)=>(b.battleTotal||0)-(a.battleTotal||0)||a.name.localeCompare(b.name));
       if(state.battleEffects && !battleMovementEnabled) battleRankBaseline=Object.fromEntries(battleRows.map((broadcast,index)=>[broadcast.bjId,index+1]));
       else if(!state.battleEffects) battleRankBaseline=null;
