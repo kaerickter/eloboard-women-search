@@ -1,4 +1,5 @@
 import fs from 'node:fs';
+import nextReview from '../idle-review.cjs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {randomBytes,createHmac,timingSafeEqual,createHash} from 'node:crypto';
@@ -21,10 +22,11 @@ export async function createApp(options={}) {
   recordWorker?.start();
   const refreshRecords=options.refreshRecordBot||refreshRecordBot;
   // Only the authenticated editor polls this cache. Actual chat commands read the DB.
+  const reportsInFlight=new Map();
   let editorRead, editorUntil=0;
   function editorSettings(){
     if(!editorRead||Date.now()>=editorUntil){
-      editorUntil=Date.now()+15*60*1000;
+      editorUntil=nextReview();
       const pending=getRecordBot(store.pool).catch(error=>{
         if(editorRead===pending)editorRead=null;
         throw error;
@@ -115,13 +117,22 @@ export async function createApp(options={}) {
         const query=JSON.stringify([from,to,id]),revision=store.revision;
         let entry=cache.get(query);
         if(!entry||entry.revision!==revision){
-          const value=await store.report(from,to,id);
-          const etag='"'+createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24)+'"';
-          entry={revision,value,etag};
-          if(store.revision===revision){
-            if(cache.size>20)cache.clear();
-            cache.set(query,entry);
+          const key=JSON.stringify([query,revision]);
+          let pending=reportsInFlight.get(key);
+          if(!pending){
+            pending=Promise.resolve().then(async()=>{
+              const value=await store.report(from,to,id);
+              const etag='"'+createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24)+'"';
+              const result={revision,value,etag};
+              if(store.revision===revision){
+                if(cache.size>20)cache.clear();
+                cache.set(query,result);
+              }
+              return result;
+            }).finally(()=>reportsInFlight.delete(key));
+            reportsInFlight.set(key,pending);
           }
+          entry=await pending;
         }
         const {value,etag}=entry;
         if(req.headers['if-none-match']===etag){res.writeHead(304,{'etag':etag,'cache-control':'private, no-cache'});return res.end();}

@@ -1,4 +1,5 @@
 import https from 'node:https';
+import nextReview from '../idle-review.cjs';
 import {createRequire} from 'node:module';
 import {getRecordBot, recordAnswer, RECORD_CHANNEL} from './record-bot.mjs';
 
@@ -70,7 +71,7 @@ export class RecordChatWorker {
         this.settingsUntil = 0;
         this.botEnabled = (await getRecordBot(this.pool)).enabled;
         if (this.closed) return;
-        this.settingsUntil = this.clock() + 3600000;
+        this.settingsUntil = nextReview(this.clock());
       }
       if (!this.botEnabled) {
         await this.stopChat();

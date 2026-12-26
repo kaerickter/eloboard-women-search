@@ -1,4 +1,5 @@
 "use strict";
+const nextReview = require("./idle-review.cjs");
 
 // One entry per shared board, never per viewer. No caching before DB startup,
 // during a rolling deploy, or across pool changes. Writes still go to the DB.
@@ -8,7 +9,7 @@ function sharedStateCache(now = Date.now, uptime = process.uptime) {
     read(pool, load) {
       if (!pool || uptime() < 90) return load();
       if (entry && entry.pool === pool && now() < entry.expires) return entry.promise;
-      const pending = { pool, expires: now() + 15 * 60 * 1000 };
+      const pending = { pool, expires: nextReview(now(), uptime()) };
       pending.promise = Promise.resolve().then(load).catch(error => {
         if (entry === pending) entry = null;
         throw error;

@@ -38,6 +38,18 @@ test('방송기록 로그인 후 전적 화면·저장·기존 답변 가져오�
     response=await request('POST','/solo/login',{password:'test-password'});
     assert.equal(response.status,200);
     const cookie=response.headers['set-cookie'].split(';')[0];
+    let reports=0;
+    store.report=async()=>{
+      reports++;
+      await new Promise(resolve=>setImmediate(resolve));
+      return {total:reports};
+    };
+    const report=()=>request('GET','/solo/api/report',undefined,cookie);
+    const batch=await Promise.all(Array.from({length:20},report));
+    assert.ok(batch.every(r=>r.status===200&&JSON.parse(r.body).total===1));
+    assert.equal(reports,1);
+    store.revision++;
+    assert.equal(JSON.parse((await report()).body).total,2);
     response=await request('GET','/solo/record-bot',undefined,cookie);
     assert.equal(response.status,200);
     assert.match(response.body,/기존 답변 가져오기/);

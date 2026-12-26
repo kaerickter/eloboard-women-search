@@ -22,7 +22,8 @@ function fixture() {
   return {data,pool,sockets,connect};
 }
 
-test('idle polls reuse settings, but explicit changes and commands always use current data',async()=>{
+test('idle polls reuse settings, but explicit changes and commands always use current data',async t=>{
+  t.mock.method(process,'uptime',()=>200);
   const f=fixture();
   let now=10000,reads=0;
   const worker=new RecordChatWorker({query(...args){reads++;return f.pool.query(...args);}},
@@ -30,6 +31,9 @@ test('idle polls reuse settings, but explicit changes and commands always use cu
   try{
     for(let i=0;i<120;i++){await worker.check(false);now+=30000;}
     assert.equal(reads,1);
+    await worker.check(false);
+    assert.equal(reads,1);
+    now=3*3600000;
     await worker.check(false);
     assert.equal(reads,2);
     f.data.manualOverride='수정된 전적';

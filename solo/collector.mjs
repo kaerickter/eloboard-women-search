@@ -1,4 +1,5 @@
 import WebSocket from 'ws';
+import nextReview from '../idle-review.cjs';
 import {createHash} from 'node:crypto';
 import {makePacket,parsePacket,getLiveInfo,BroadcastOfflineError} from './protocol.mjs';
 
@@ -31,12 +32,12 @@ export class Collector {
     }
   }
   async offline(gen){
-    // Reconcile abandoned sessions at startup and hourly, not every offline poll.
+    // Reconcile after startup and during idle reviews. Live transitions reset this.
     let id=this.runtime.sessionId;
     if(!id && !(Date.now()<this.nextOfflineLookup)){
       id=await this.store.openSession?.();
       if(gen!==this.generation)return;
-      if(!id)this.nextOfflineLookup=Date.now()+3600000;
+      if(!id)this.nextOfflineLookup=nextReview();
     }
     if(gen!==this.generation)return;
     if(id||this.expectedBno){
