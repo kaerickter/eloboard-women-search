@@ -248,18 +248,19 @@
     status.textContent = '저장 전 변경 사항';
   }
 
-  async function fetchState() {
-    const response = await fetch(API, { cache: 'no-store' });
+  async function fetchState(initial) {
+    const response = await fetch(initial ? API : API + '?since=' + version, { cache: 'no-store' });
+    if (response.status === 204) return null;
     if (!response.ok) throw new Error('공용 대진표를 불러오지 못했습니다.');
     return response.json();
   }
 
   async function loadState(initial = false) {
-    if (pollInFlight || saving || dirty || !editor.hidden) return;
+    if ((!initial && document.hidden) || pollInFlight || saving || dirty || !editor.hidden) return;
     pollInFlight = true;
     try {
-      const result = await fetchState();
-      if (saving || dirty || !editor.hidden) return;
+      const result = await fetchState(initial);
+      if (!result || saving || dirty || !editor.hidden) return;
       const nextVersion = Number(result.version) || 0;
       if (!initial && nextVersion <= version) return;
       draft = normalize(result.state);
@@ -318,4 +319,5 @@
   void loadState(true);
   void loadTierRaces();
   window.setInterval(() => { void loadState(); }, 3000);
+  document.addEventListener('visibilitychange', () => { void loadState(); });
 })();

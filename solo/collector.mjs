@@ -18,7 +18,7 @@ export class Collector {
   constructor(store,options={}){this.bjId=options.bjId||'2ahgo1203';this.expectedBno=options.bno?String(options.bno):null;this.onEnd=options.onEnd;this.store=store;this.socket=null;this.timer=null;this.heartbeat=null;this.leaseTimer=null;this.generation=0;this.enabled=false;this.busy=false;this.queue=Promise.resolve();this.runtime={status:'starting',error:'',lastCheckedAt:null,lastEventAt:null,sessionId:null};}
   status(status,error=''){if(this.runtime.status!==status)console.log('SOLO collector state:',status);this.runtime.status=status;this.runtime.error=error;}
   schedule(ms=30000){clearTimeout(this.timer);if(this.enabled)this.timer=setTimeout(()=>this.check(),Number(process.env.SOLO_CHECK_MS||ms));this.timer?.unref();}
-  disconnect(){this.generation++;clearTimeout(this.timer);clearInterval(this.heartbeat);clearInterval(this.leaseTimer);const old=this.socket;this.socket=null;old?.terminate();}
+  disconnect(){this.nextOfflineLookup=0;this.generation++;clearTimeout(this.timer);clearInterval(this.heartbeat);clearInterval(this.leaseTimer);const old=this.socket;this.socket=null;old?.terminate();}
   async enable(enabled){await this.store.enable(enabled);this.disconnect();this.enabled=enabled;this.status(enabled?'waiting':'paused');if(enabled)void this.check();else{await this.queue;await this.store.release();}}
   async verifyRoom(ws,info){
     try{
@@ -31,7 +31,13 @@ export class Collector {
     }
   }
   async offline(gen){
-    const id=this.runtime.sessionId||await this.store.openSession?.();
+    // Reconcile abandoned sessions at startup and hourly, not every offline poll.
+    let id=this.runtime.sessionId;
+    if(!id && !(Date.now()<this.nextOfflineLookup)){
+      id=await this.store.openSession?.();
+      if(gen!==this.generation)return;
+      if(!id)this.nextOfflineLookup=Date.now()+3600000;
+    }
     if(gen!==this.generation)return;
     if(id||this.expectedBno){
       if(!this.offlineConfirmed){this.offlineConfirmed=true;this.schedule(5000);return;}
@@ -50,6 +56,7 @@ export class Collector {
     if(!this.enabled||this.busy||this.socket)return;this.busy=true;const gen=this.generation;
     try{
       this.runtime.lastCheckedAt=new Date().toISOString();const info=await getLiveInfo(this.bjId);if(gen!==this.generation)return;
+      this.nextOfflineLookup=0;
       this.offlineConfirmed=false;
       if(this.expectedBno&&String(info.BNO)!==this.expectedBno){this.enabled=false;await this.store.end();await this.store.release();this.status('completed');await this.onEnd?.();return;}
       if(!await this.store.lease()){this.status('standby');this.schedule(30000);return;}

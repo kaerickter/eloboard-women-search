@@ -143,7 +143,9 @@
 
   search.addEventListener("input", render);
   refresh.addEventListener("click", () => load(true));
-  window.setInterval(() => load(false), REFRESH_SECONDS * 1000);
+  const refreshVisible = () => { if (!document.hidden) void load(false); };
+  window.setInterval(refreshVisible, REFRESH_SECONDS * 1000);
+  document.addEventListener("visibilitychange", refreshVisible);
   window.setInterval(() => {
     state.countdown = state.countdown <= 1 ? REFRESH_SECONDS : state.countdown - 1;
     countdown.textContent = state.countdown + "초 후 갱신";

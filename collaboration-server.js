@@ -218,6 +218,7 @@ class RoomStore {
           updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), PRIMARY KEY (feature, code)
         )`);
         this.databaseReady = true;
+        this.retryMs = DATABASE_RETRY_MS;
         clearTimeout(this.retryTimer);
         this.retryTimer = null;
         console.log("Collaborative rooms: PostgreSQL persistence enabled");
@@ -229,7 +230,8 @@ class RoomStore {
           this.init().catch((retryError) => {
             console.error("Collaborative rooms retry failed:", retryError.message);
           });
-        }, DATABASE_RETRY_MS);
+        }, this.retryMs || DATABASE_RETRY_MS);
+        this.retryMs = Math.min(600000, (this.retryMs || DATABASE_RETRY_MS) * 2);
         this.retryTimer.unref?.();
       }
       return;

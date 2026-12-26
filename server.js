@@ -110,6 +110,7 @@ const PINNED_TIER_DISPLAY_NAMES = {};
 const PORT = Number(process.env.PORT || 5177);
 const CCTV_LOCAL_MODE = process.env.CCTV_LOCAL_MODE === "1";
 const DATABASE_RETRY_MS = 15000;
+let databaseRetryMs = DATABASE_RETRY_MS;
 const DEFAULT_PAGES = 10;
 const MAX_PAGES = 40;
 let cache = new Map();
@@ -633,6 +634,15 @@ try {
 }
 
 function send(res, status, body, type = "text/plain; charset=utf-8", headers = {}) {
+  if (status === 200 && type.startsWith("application/json") && typeof body === "string" && body.length >= 2048) {
+    headers = { Vary: "Accept-Encoding", ...headers };
+    if (acceptsGzip(res.req)) {
+      return zlib.gzip(body, { level: 1 }, (err, data) => {
+        if (!res.destroyed) send(res, status, err ? Buffer.from(body) : data, type,
+          err ? headers : { ...headers, "Content-Encoding": "gzip" });
+      });
+    }
+  }
   res.writeHead(status, {
     "Content-Type": type,
     "Cache-Control": "no-store",
@@ -643,14 +653,15 @@ function send(res, status, body, type = "text/plain; charset=utf-8", headers = {
   res.end(body);
 }
 
+function acceptsGzip(req) {
+  return String(req?.headers?.["accept-encoding"] || "").split(",").some(item => {
+    const [name, ...params] = item.trim().toLowerCase().split(/\s*;\s*/);
+    return name === "gzip" && params.every(param => !param.startsWith("q=") || Number(param.slice(2)) > 0);
+  });
+}
+
 function sendRecordJson(res, body) {
-  const type = "application/json; charset=utf-8";
-  const acceptsGzip = /(?:^|,)\s*gzip\b/i.test(String(res.req?.headers?.["accept-encoding"] || ""));
-  if (typeof body === "string" && body.length >= 4096 && acceptsGzip) {
-    return send(res, 200, zlib.gzipSync(body, { level: 1 }), type,
-      { "Content-Encoding": "gzip", Vary: "Accept-Encoding" });
-  }
-  return send(res, 200, body, type);
+  return send(res, 200, body, "application/json; charset=utf-8");
 }
 
 async function reuseShortResult(cache, requests, key, ttlMs, work, maxEntries = 40) {
@@ -4367,12 +4378,28 @@ function serveStatic(req, res) {
       ".gif": "image/gif"
     }[path.extname(file)] || "application/octet-stream";
     const isTierProfile = file.startsWith(path.join(PUBLIC, "tier-profiles") + path.sep);
-    res.writeHead(200, {
+    const etag = 'W/"' + require("node:crypto").createHash("sha256").update(data).digest("base64url") + '"';
+    const headers = {
       "Content-Type": type,
-      // 기존 프로필 이미지는 고정하므로 1년 동안 브라우저/CDN 캐시를 사용합니다.
-      "Cache-Control": isTierProfile ? "public, max-age=31536000, immutable" : "no-store",
-      "Access-Control-Allow-Origin": "*"
-    });
+      "Cache-Control": isTierProfile ? "public, max-age=31536000, immutable" : "public, no-cache",
+      "Access-Control-Allow-Origin": "*",
+      ETag: etag,
+      Vary: "Accept-Encoding"
+    };
+    if (["GET", "HEAD"].includes(req.method) &&
+        String(req.headers["if-none-match"] || "").split(",").some(tag => tag.trim() === etag || tag.trim() === "*")) {
+      res.writeHead(304, headers);
+      return res.end();
+    }
+    if (data.length >= 1024 && /^(text\/|application\/javascript)/.test(type) && acceptsGzip(req)) {
+      return zlib.gzip(data, { level: 4 }, (error, compressed) => {
+        if (res.destroyed) return;
+        if (!error) headers["Content-Encoding"] = "gzip";
+        res.writeHead(200, headers);
+        res.end(error ? data : compressed);
+      });
+    }
+    res.writeHead(200, headers);
     res.end(data);
   });
 }
@@ -4385,6 +4412,17 @@ function lanUrls(port) {
   }
   return urls;
 }
+const sharedStateCache = require("./shared-state-cache");
+const scoreboardReads = sharedStateCache();
+const cupReads = sharedStateCache();
+const bracketReads = sharedStateCache();
+
+async function sendSharedState(res, url, cache, load) {
+  const result = await cache.read(tierAdmin.pool, load);
+  if (url.searchParams.get("since") === String(result.version)) return send(res, 204, "");
+  return send(res, 200, JSON.stringify(result), "application/json; charset=utf-8");
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, "http://localhost");
   if (url.pathname === "/solo" || url.pathname.startsWith("/solo/")) return soloArchive.handle(req, res);
@@ -4465,7 +4503,7 @@ const server = http.createServer(async (req, res) => {
       return send(
         res,
         200,
-        JSON.stringify(await loadScoreboardState()),
+        JSON.stringify(await scoreboardReads.read(tierAdmin.pool, loadScoreboardState)),
         "application/json; charset=utf-8",
         { "Cache-Control": "no-store" }
       );
@@ -4482,7 +4520,7 @@ const server = http.createServer(async (req, res) => {
       return send(
         res,
         200,
-        JSON.stringify(await saveScoreboardState(body.state)),
+        JSON.stringify(await scoreboardReads.write(() => saveScoreboardState(body.state))),
         "application/json; charset=utf-8",
         { "Cache-Control": "no-store" }
       );
@@ -4495,14 +4533,14 @@ const server = http.createServer(async (req, res) => {
   }
   if (url.pathname === "/api/jungman-cup-state" && req.method === "GET") {
     try {
-      return send(res, 200, JSON.stringify(await loadJungmanCupState()), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
+      return await sendSharedState(res, url, cupReads, loadJungmanCupState);
     } catch (error) {
       return send(res, 500, JSON.stringify({ error: error.message || "공용 중만컵 정보를 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
   }
   if (url.pathname === "/api/tournament-bracket-state" && req.method === "GET") {
     try {
-      return send(res, 200, JSON.stringify(await loadTournamentBracketState()), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
+      return await sendSharedState(res, url, bracketReads, loadTournamentBracketState);
     } catch (error) {
       return send(res, 500, JSON.stringify({ error: error.message || "대진표를 불러오지 못했습니다." }), "application/json; charset=utf-8");
     }
@@ -4514,7 +4552,7 @@ const server = http.createServer(async (req, res) => {
           !Number.isSafeInteger(body.expectedVersion) || body.expectedVersion < 0) {
         return send(res, 400, JSON.stringify({ error: "저장할 대진표 정보가 올바르지 않습니다." }), "application/json; charset=utf-8");
       }
-      const saved = await saveTournamentBracketState(body.state, body.expectedVersion);
+      const saved = await bracketReads.write(() => saveTournamentBracketState(body.state, body.expectedVersion));
       if (!saved) return send(res, 409, JSON.stringify({ error: "다른 화면에서 대진표를 먼저 수정했습니다." }), "application/json; charset=utf-8");
       return send(res, 200, JSON.stringify(saved), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
     } catch (error) {
@@ -4527,7 +4565,7 @@ const server = http.createServer(async (req, res) => {
       if (!body.state || typeof body.state !== "object" || Array.isArray(body.state)) {
         return send(res, 400, JSON.stringify({ error: "저장할 중만컵 정보가 올바르지 않습니다." }), "application/json; charset=utf-8");
       }
-      return send(res, 200, JSON.stringify(await saveJungmanCupState(body.state)), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
+      return send(res, 200, JSON.stringify(await cupReads.write(() => saveJungmanCupState(body.state))), "application/json; charset=utf-8", { "Cache-Control": "no-store" });
     } catch (error) {
       return send(res, 500, JSON.stringify({ error: error.message || "공용 중만컵 정보를 저장하지 못했습니다." }), "application/json; charset=utf-8");
     }
@@ -5766,10 +5804,12 @@ async function initializeTierAdminStorage() {
     await ensurePlayerAnalysisStore();
     clearTimeout(tierAdminRetryTimer);
     tierAdminRetryTimer = null;
+    databaseRetryMs = DATABASE_RETRY_MS;
   } catch (error) {
     console.error("Tier admin database unavailable; web server remains online:", error.message);
     clearTimeout(tierAdminRetryTimer);
-    tierAdminRetryTimer = setTimeout(initializeTierAdminStorage, DATABASE_RETRY_MS);
+    tierAdminRetryTimer = setTimeout(initializeTierAdminStorage, databaseRetryMs);
+    databaseRetryMs = Math.min(600000, databaseRetryMs * 2);
     tierAdminRetryTimer.unref?.();
   }
 }

@@ -36,7 +36,7 @@ export class RecordChatWorker {
 
   start() {
     if (this.timer || this.closed) return;
-    this.timer = setInterval(() => void this.check(), this.pollMs);
+    this.timer = setInterval(() => void this.check(false), this.pollMs);
     this.timer.unref?.();
     void this.check();
   }
@@ -53,18 +53,33 @@ export class RecordChatWorker {
     this.status.state = 'paused';
   }
 
-  async check() {
-    if (this.running || this.closed) return;
+  async check(force = true) {
+    if (this.closed) return;
+    if (!this.status.configured) {
+      this.status.state = 'credentials-needed';
+      return;
+    }
+    if (this.running) {
+      if (force) this.refreshPending = true;
+      return;
+    }
     this.running = true;
     try {
-      const state = await getRecordBot(this.pool);
-      if (!state.enabled || !this.status.configured) {
+      // Explicit settings changes refresh immediately. Commands still check live data.
+      if (force || !(this.clock() < this.settingsUntil)) {
+        this.settingsUntil = 0;
+        this.botEnabled = (await getRecordBot(this.pool)).enabled;
+        if (this.closed) return;
+        this.settingsUntil = this.clock() + 3600000;
+      }
+      if (!this.botEnabled) {
         await this.stopChat();
         this.status.state = this.status.configured ? 'paused' : 'credentials-needed';
         return;
       }
       if (this.chat?.ws?.readyState === 1 && this.ready) return;
       await this.stopChat();
+      if (this.closed) return;
       this.status.state = 'connecting';
       const chat = this.connect({userId: this.userId, password: this.password});
       this.chat = chat;
@@ -94,7 +109,13 @@ export class RecordChatWorker {
       await this.stopChat();
       this.status.state = 'retrying';
       this.status.lastError = String(error?.message || error).slice(0, 180);
-    } finally { this.running = false; }
+    } finally {
+      this.running = false;
+      if (this.refreshPending) {
+        this.refreshPending = false;
+        void this.check();
+      }
+    }
   }
 
   async onMessage(message, chat = this.chat) {

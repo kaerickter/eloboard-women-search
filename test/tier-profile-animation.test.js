@@ -51,7 +51,7 @@ test("tier API adds local profile paths and serves them with image caching", () 
   assert.match(source, /players: visiblePlayers/);
   assert.match(source, /if \(!fs\.existsSync\(staticPath\)\) \{\s*const profileImage = soopProfileImageUrl\(broadcastId\)/);
   assert.match(source, /"\.webp": "image\/webp"/);
-  assert.match(source, /isTierProfile \? "public, max-age=31536000, immutable" : "no-store"/);
+  assert.match(source, /isTierProfile \? "public, max-age=31536000, immutable" : "public, no-cache"/);
   const dir=path.join(root,"public","tier-profiles");
   const files=fs.readdirSync(dir).filter(f=>f.endsWith("-static.webp"));
   assert.ok(files.length>0);

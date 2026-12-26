@@ -1,6 +1,7 @@
 const fs=require('node:fs/promises');
 const path=require('node:path');
 const key='new-dream-cup-2026';
+const cupReads=require('./shared-state-cache')();
 const local=path.join(__dirname,'data',key+'.json');
 const empty=()=>({rev:0,rows:{}});
 const setKeys=['a','b','tier','map','x','y','outA','outB','mode','slot','pin','win'];
@@ -88,7 +89,8 @@ module.exports=async function cup(req,res,url,admin,origin,ensure,send){
        if(!bytes)return json(404,{});
        return send(res,200,Buffer.from(bytes,'base64'),'image/webp',{'X-Content-Type-Options':'nosniff','Cache-Control':'public,max-age=120'});
      }
-     const data=pool?(await pool.query('SELECT state FROM scoreboard_state WHERE id=$1',[key])).rows[0]?.state||empty():await localRead();
+     const data=await cupReads.read(pool,async()=>pool?
+       (await pool.query('SELECT state FROM scoreboard_state WHERE id=$1',[key])).rows[0]?.state||empty():await localRead());
      if(url.searchParams.get('since')===String(data.rev))return send(res,204,'');
      return json(200,data);
    }
@@ -96,7 +98,7 @@ module.exports=async function cup(req,res,url,admin,origin,ensure,send){
    if(!origin(req)||!admin.authorize(req))return json(403,{error:'관리자 로그인이 필요합니다.'});
    const body=await readBody(req).catch(()=>null);
    if(!body||!valid(body))return json(400,{error:'대진 정보 또는 첨부 사진을 확인하세요.'});
-   const next=await save(pool,body);
+   const next=await cupReads.write(()=>save(pool,body));
    return next?json(200,next):json(409,{error:'다른 관리자가 먼저 저장했습니다. 최신 결과를 확인하세요.'});
  }catch(e){return json(e.code==='ENOENT'?404:503,{error:'대회 정보를 처리하지 못했습니다.'})}
 };

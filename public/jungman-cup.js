@@ -154,12 +154,16 @@ async function pushSharedState() {
   }
 }
 
+let sharedReadPending = false;
 async function refreshSharedState() {
-  if (sharedSaveInFlight || sharedSaveTimer || cupAdminDialog.open) return;
+  if (document.hidden || sharedReadPending || sharedSaveInFlight || sharedSaveTimer || cupAdminDialog.open) return;
+  sharedReadPending = true;
   try {
-    const response = await fetch(SHARED_STATE_URL, { cache: "no-store" });
+    const response = await fetch(SHARED_STATE_URL + "?since=" + sharedVersion, { cache: "no-store" });
+    if (response.status === 204) return;
     if (!response.ok) throw new Error("중만컵 공용 불러오기 응답 오류");
     const result = await response.json();
+    if (sharedSaveInFlight || sharedSaveTimer || cupAdminDialog.open) return;
     const version = Number(result.version) || 0;
     if (!result.state || version <= sharedVersion) return;
     state = normalizeSharedState(result.state);
@@ -168,6 +172,8 @@ async function refreshSharedState() {
     renderSharedState();
   } catch (error) {
     console.error(error);
+  } finally {
+    sharedReadPending = false;
   }
 }
 
@@ -191,6 +197,7 @@ async function initializeSharedState() {
   } finally {
     sharedReady = true;
     window.setInterval(refreshSharedState, SHARED_POLL_MS);
+    document.addEventListener("visibilitychange", refreshSharedState);
   }
 }
 

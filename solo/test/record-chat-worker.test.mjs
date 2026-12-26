@@ -22,6 +22,26 @@ function fixture() {
   return {data,pool,sockets,connect};
 }
 
+test('idle polls reuse settings, but explicit changes and commands always use current data',async()=>{
+  const f=fixture();
+  let now=10000,reads=0;
+  const worker=new RecordChatWorker({query(...args){reads++;return f.pool.query(...args);}},
+    {userId:'manager',password:'test',connect:f.connect,clock:()=>now});
+  try{
+    for(let i=0;i<120;i++){await worker.check(false);now+=30000;}
+    assert.equal(reads,1);
+    await worker.check(false);
+    assert.equal(reads,2);
+    f.data.manualOverride='수정된 전적';
+    await worker.onMessage({userId:'user',comment:'!전적'});
+    assert.deepEqual(f.sockets[0].sent,['수정된 전적']);
+    f.data.enabled=false;
+    await worker.check();
+    assert.equal(worker.chat,null);
+    assert.equal(reads,4);
+  }finally{await worker.close();}
+});
+
 test('SOOP adapter verifies TLS certificates', () => {
   const chat=createSoopConnection({userId:'manager',password:'test-only'});
   assert.equal(chat.createAgent().options.rejectUnauthorized,true);

@@ -7,7 +7,9 @@ test('방송기록 로그인 후 전적 화면·저장·기존 답변 가져오�
   const database={revision:1,data:{version:1,channelId:'2ahgo1203',enabled:false,
     matchRows:[],opponentRows:[],manualSaved:[],manualOverride:null,manualSuffix:'',
     showOpponents:true,showPrevious:true,fetchedAt:null}};
+  let reads=0;
   const pool={async query(sql,params=[]){
+    if(sql.startsWith('SELECT'))reads++;
     if(sql.startsWith('SELECT'))return{rows:[{revision:database.revision,data:database.data,updated_at:new Date()}]};
     if(sql.startsWith('UPDATE')&&sql.includes('data=data ||')){
       if(database.revision!==params[2])return{rowCount:0};
@@ -41,12 +43,19 @@ test('방송기록 로그인 후 전적 화면·저장·기존 답변 가져오�
     assert.match(response.body,/기존 답변 가져오기/);
     response=await request('GET','/solo/api/record-bot',undefined,cookie);
     assert.equal(JSON.parse(response.body).data.enabled,false);
+    const before=reads;
+    for(let i=0;i<10;i++)await request('GET','/solo/api/record-bot',undefined,cookie);
+    assert.equal(reads,before);
     response=await request('POST','/solo/api/record-bot/import',{revision:1,data:{channelId:'2ahgo1203',matchRows:[],
         opponentRows:[{name:'주서리',recent:'최근',total:'전체'}],manualSaved:[]}},cookie);
     assert.equal(response.status,200);
     assert.equal(JSON.parse(response.body).data.opponentRows.length,1);
+    response=await request('GET','/solo/api/record-bot',undefined,cookie);
+    assert.equal(JSON.parse(response.body).data.opponentRows[0].name,'주서리');
     response=await request('POST','/solo/api/record-bot',{revision:2,patch:{enabled:true}},cookie);
     assert.equal(response.status,200);
+    assert.equal(JSON.parse(response.body).data.enabled,true);
+    response=await request('GET','/solo/api/record-bot',undefined,cookie);
     assert.equal(JSON.parse(response.body).data.enabled,true);
     response=await request('POST','/solo/api/record-bot/refresh',{},cookie);
     assert.equal(response.status,202);
