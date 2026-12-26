@@ -125,6 +125,10 @@ export async function createApp(options={}) {
               const etag='"'+createHash('sha256').update(JSON.stringify(value)).digest('hex').slice(0,24)+'"';
               const result={revision,value,etag};
               if(store.revision===revision){
+                // Use the existing report only; repeated cached views never poll Neon.
+                if(value.sessions?.some(s=>s.bjId===collector.bjId&&!s.endedAt)){
+                  collector.suspectMissingEnd?.();
+                }
                 if(cache.size>20)cache.clear();
                 cache.set(query,result);
               }

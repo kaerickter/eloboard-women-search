@@ -1,5 +1,4 @@
 import WebSocket from 'ws';
-import nextReview from '../idle-review.cjs';
 import {createHash} from 'node:crypto';
 import {makePacket,parsePacket,getLiveInfo,BroadcastOfflineError} from './protocol.mjs';
 
@@ -19,7 +18,7 @@ export class Collector {
   constructor(store,options={}){this.bjId=options.bjId||'2ahgo1203';this.expectedBno=options.bno?String(options.bno):null;this.onEnd=options.onEnd;this.store=store;this.socket=null;this.timer=null;this.heartbeat=null;this.leaseTimer=null;this.generation=0;this.enabled=false;this.busy=false;this.queue=Promise.resolve();this.runtime={status:'starting',error:'',lastCheckedAt:null,lastEventAt:null,sessionId:null};}
   status(status,error=''){if(this.runtime.status!==status)console.log('SOLO collector state:',status);this.runtime.status=status;this.runtime.error=error;}
   schedule(ms=30000){clearTimeout(this.timer);if(this.enabled)this.timer=setTimeout(()=>this.check(),Number(process.env.SOLO_CHECK_MS||ms));this.timer?.unref();}
-  disconnect(){this.nextOfflineLookup=0;this.generation++;clearTimeout(this.timer);clearInterval(this.heartbeat);clearInterval(this.leaseTimer);const old=this.socket;this.socket=null;old?.terminate();}
+  disconnect(){this.nextOfflineLookup=0;this.offlineConfirmed=false;this.generation++;clearTimeout(this.timer);clearInterval(this.heartbeat);clearInterval(this.leaseTimer);const old=this.socket;this.socket=null;old?.terminate();}
   async enable(enabled){await this.store.enable(enabled);this.disconnect();this.enabled=enabled;this.status(enabled?'waiting':'paused');if(enabled)void this.check();else{await this.queue;await this.store.release();}}
   async verifyRoom(ws,info){
     try{
@@ -31,13 +30,28 @@ export class Collector {
       if(this.socket===ws&&e instanceof BroadcastOfflineError)ws.terminate();
     }
   }
+  suspectMissingEnd(){
+    // A report is a hint, never authority to end a session. Recheck SOOP
+    // before consulting the store, even if the next idle lookup is disabled.
+    if(!this.enabled||this.socket||this.runtime.sessionId||this.runtime.status!=='waiting'||this.nextOfflineLookup===0)return;
+    this.reportedOpen=true;
+    this.nextOfflineLookup=0;
+    if(!this.busy)this.schedule(100);
+  }
   async offline(gen){
-    // Reconcile after startup and during idle reviews. Live transitions reset this.
+    // Check on startup, after deployment overlap, or after a live/record signal.
     let id=this.runtime.sessionId;
     if(!id && !(Date.now()<this.nextOfflineLookup)){
       id=await this.store.openSession?.();
       if(gen!==this.generation)return;
-      if(!id)this.nextOfflineLookup=nextReview();
+      if(!id){
+        // Another instance may already have closed the session during handover.
+        if(this.reportedOpen)this.store.changed?.();
+        this.reportedOpen=false;
+        const overlap=120-process.uptime();
+        this.nextOfflineLookup=overlap>0?Date.now()+Math.ceil(overlap*1000):Infinity;
+        if(!this.expectedBno)this.offlineConfirmed=false;
+      }
     }
     if(gen!==this.generation)return;
     if(id||this.expectedBno){
@@ -49,6 +63,8 @@ export class Collector {
       finally{await this.store.release();}
       if(gen!==this.generation)return;
       this.runtime.sessionId=null;
+      this.reportedOpen=false;
+      this.offlineConfirmed=false;
     }
     if(this.expectedBno){this.enabled=false;this.status('completed');await this.onEnd?.();}
     else {this.status('waiting');this.schedule();}
@@ -58,6 +74,7 @@ export class Collector {
     try{
       this.runtime.lastCheckedAt=new Date().toISOString();const info=await getLiveInfo(this.bjId);if(gen!==this.generation)return;
       this.nextOfflineLookup=0;
+      this.reportedOpen=false;
       this.offlineConfirmed=false;
       if(this.expectedBno&&String(info.BNO)!==this.expectedBno){this.enabled=false;await this.store.end();await this.store.release();this.status('completed');await this.onEnd?.();return;}
       if(!await this.store.lease()){this.status('standby');this.schedule(30000);return;}
