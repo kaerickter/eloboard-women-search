@@ -47,6 +47,7 @@ let phase=selected.stage||1;
    const top=(title,id)=>`<div class="medal">${title}<strong>${esc(result(id)||'미정')}</strong></div>`;
    const group=(title,body)=>`<div class="group"><h3>${title}</h3>${body}</div>`;
    const ids=phase===1?[1,2,3,4,5]:phase===2?[7,8,9,10,11,12,13,14,15,16]:[17,18,19];
+   if(selected===matchFor(today)&&ids.indexOf(selected.id)>0)ids.push(...ids.splice(0,ids.indexOf(selected.id)));
    let html='';
    if(phase===1)html=group('A조',top('본선 진출',4)+card(4)+branch('<div class="free">마범대<small>투표 5위 · 부전승</small></div>',card(2)))+group('B조',top('본선 진출',5)+card(5)+branch(card(1),card(3)));
    if(phase===2)html=[0,1].map(i=>group(i?'B조':'A조',`<div class="duo">${top('4강 진출 · 승자전',11+i)}${top('4강 진출 · 최종전',15+i)}</div>`+`<div class="duo">${card(11+i)}${card(15+i)}</div><div class="cross">승자전 패자 ＋ 패자전 승자 → 최종전</div><div class="duo">${card(7+i)}${card(9+i)}</div><div class="cross">두 경기 승자 → 승자전　·　패자 → 패자전</div>${card(13+i)}`)).join('');
@@ -101,9 +102,7 @@ let pendingFinish=false,csrf='',online=false;
    const date=koreaDate();
    if(date===today||editing||busy||$('decision')?.querySelector('button'))return;
    today=date;if(hub)resetFind();
-   selected=matchFor(today);
-   phase=selected.stage;
-   if(filter&&filter!==phase)filter=0;
+   openCurrent();
    view='entry';
    render();
  }
@@ -184,7 +183,7 @@ let pendingFinish=false,csrf='',online=false;
  function schedule(){
    $('filters').innerHTML=stages.map((s,i)=>`<button data-stage="${i}" aria-pressed="${filter===i}">${s}</button>`).join('');
    if(hub){renderDays();return}
-   $('schedule').innerHTML=games.filter(g=>!filter||filter===g.stage).map(g=>{
+   $('schedule').innerHTML=orderedSchedule().map(g=>{
      const id=g.id,r=row(id),has=dataReady(id)||g.stage===1;
      return `<button data-game="${id}" aria-pressed="${g===selected}"><span>${g.label}<small>${g.time||'~ 12/14 (월)'}</small></span><span><small>${g.round} ${has?g.title:''}</small>${has?pair(id).join(' vs '):g.title}</span><b>${r.done?'종료':r.sets.length?'등록':g.date===today?'오늘':'›'}</b></button>`;
    }).join('');
@@ -782,13 +781,13 @@ let scanRun=0;
    if(b.dataset.phase){phase=+b.dataset.phase;draw();return} if(editing&&!confirm('저장하지 않은 내용을 취소하고 이동할까요?'))return;
    editing=false;
    const d=b.dataset;
-   if(d.hub==='now'){resetFind();selected=matchFor(today);phase=selected.stage;view='entry';render();scrollMatch();return}
+   if(d.hub==='now'){resetFind();openCurrent();view='entry';render();scrollMatch();return}
    if(b.id==='mode')return switchMode();
    if(d.game!=null){
      selected=games[+d.game];phase=selected.stage||1;if(filter&&selected.stage!==filter)filter=selected.stage;
      view='entry';
    }
-   if(d.stage!=null){filter=+d.stage;if(filter)phase=filter;if(filter&&filter!==selected.stage){selected=(hub&&filtered()[0]?.g)||games.find(g=>g.stage===filter);view='entry'}}
+   if(d.stage!=null){filter=+d.stage;if(filter)phase=filter;if(filter&&filter!==selected.stage){selected=filter===matchFor(today).stage&&(!hub||(!lookup&&category==='all'))?matchFor(today):(hub&&filtered()[0]?.g)||games.find(g=>g.stage===filter);view='entry'}}
    if(hub&&d.game!=null&&!filtered().some(o=>o.g===selected))resetFind();
    if(hub&&d.view==='tree'){location.href=pageLink(false,idOf());return}
    if(d.view==='tree'){phase=selected.stage||1;draw();$('board').scrollIntoView();return} if(d.view)view=d.view;
@@ -802,6 +801,20 @@ let scanRun=0;
   const hub=query.get('view')==='matches';
   if(query.has('game')&&games[Number(query.get('game'))])selected=games[Number(query.get('game'))];
   phase=selected.stage||1;
+  function openCurrent(){
+    selected=matchFor(today);
+    phase=filter=selected.stage;
+  }
+  if(selected===matchFor(today))openCurrent();
+  function orderedSchedule(){
+    const items=games.filter(g=>!filter||filter===g.stage);
+    // Keep past dates accessible below the upcoming schedule on the landing view.
+    if(filter&&selected===matchFor(today)&&!lookup&&category==='all'){
+      const i=items.indexOf(selected);
+      if(i>0)return [...items.slice(i),...items.slice(0,i)];
+    }
+    return items;
+  }
   const pageLink=(daily,id)=>'?view='+(daily?'matches':'bracket')+'&game='+id;
   const tab=document.createElement('div');
   tab.className='cupPages';
@@ -824,7 +837,7 @@ let scanRun=0;
     return {g,r,changes,pts,ready,status,key};
   }
   function filtered(){
-    return games.filter(g=>!filter||filter===g.stage).map(info).filter(o=>{
+    return orderedSchedule().map(info).filter(o=>{
       if(!o.key.includes(lookup.toLowerCase().replace(/\s/g,'')))return false;
       switch(category){
         case 'waiting':return !o.r.done&&!o.ready&&!o.r.photo&&!events.includes(o.g.id);
