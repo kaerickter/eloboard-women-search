@@ -217,3 +217,29 @@ body.dream-page{margin:0;font-family:Pretendard,"Malgun Gothic",sans-serif;color
 #dream #form .line input[data-k="map"],#dream .set>small:last-child{background:#fff1b8!important;border-color:#ebca61!important;color:#684600!important;font-weight:700}
 #dream .set>small:last-child{border-radius:6px;padding:5px 1px}
 #login{padding:24px;border:none;border-radius:16px;color:#231b47}#login::backdrop{background:#16112c88}#login input{display:block;margin:10px 0;padding:8px}#login button{padding:8px 16px}#login #error{color:#9e304f}
+
+#dream .cupPages{display:flex;gap:5px;background:#f2effb;padding:5px;border-radius:13px;margin:8px 0 18px}
+#dream .cupPages a{flex:1;text-align:center;text-decoration:none;font-size:15px;font-weight:800;padding:11px 0;color:#61577f;border-radius:10px}
+#dream .cupPages a[aria-current]{background:#603ace;color:white;box-shadow:0 2px 6px #4526a326}
+#dream.matchHub #board{display:none}
+#dream.matchHub .layout{margin-top:0;grid-template-columns:minmax(370px,34%) minmax(0,1fr)}
+#dream .finder{display:grid;grid-template-columns:minmax(0,1fr) 108px;gap:6px;margin-top:12px}
+#dream .finder :is(input,select){min-width:0;width:100%;background:white;color:#2e2353;border:1px solid #dcd6ed;border-radius:9px;height:40px;font:inherit;font-size:14px;padding:0 8px}
+#dream #resultCount,#dream #stepDay{display:flex;align-items:center;justify-content:space-between;color:#6a5f87;font-size:13px;min-height:38px}
+#dream :is(#stepDay,#resultCount) button{font-size:13px;padding:7px 3px;color:#6445c6!important}
+#dream #stepDay button[data-hub]{background:#f1edff!important;border-radius:14px!important;padding:6px 12px}
+#dream.matchHub #schedule button{grid-template-columns:74px minmax(0,1fr) 70px;gap:4px;font-size:14px;line-height:1.45;word-break:keep-all;padding:12px 6px}
+#dream.matchHub #schedule small,#dream .cupPath small{display:block;font-size:12px;line-height:1.5;color:#766d91}
+#dream.matchHub #schedule b{font-size:12px;text-align:right}
+#dream.matchHub #schedule i{display:block;font-style:normal;font-size:11px;color:#7041cb}
+#dream #dayMeta{display:flex;gap:5px;flex-wrap:wrap;margin:12px 0}
+#dream #dayMeta span{padding:4px 9px;font-size:12px;background:#f2effc;color:#5a42ab;border-radius:8px;font-weight:bold}
+#dream.matchHub #schedule .changed,#dream #dayMeta span.changed{color:#a14e18}
+#dream #dayMeta span.changed{background:#fff2dc}
+#dream .cupPath{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:12px 0}
+#dream .cupPath h3{grid-column:1/-1;font-size:15px;margin:10px 0 2px}
+#dream .cupPath button,#dream .cupPath p{position:relative;display:grid;gap:3px;text-align:left;font-size:14px;padding:14px 23px 14px 14px;border-radius:12px!important;background:#f7f5fe!important;margin:0;overflow-wrap:anywhere;align-content:center}
+#dream .cupPath button:hover,#dream.matchHub #schedule button:hover{background:#eee9ff!important}
+#dream .cupPath b{position:absolute;right:10px;top:35%;font-size:20px;color:#6842c8}
+@media(max-width:960px){#dream.matchHub .layout{grid-template-columns:minmax(0,1fr)}#dream.matchHub #schedule{max-height:226px}}
+@media(max-width:560px){#dream .cupPath{grid-template-columns:1fr}#dream.matchHub #views{gap:12px;justify-content:space-between}#dream.matchHub #views button{font-size:13px;padding-inline:0}#dream.matchHub #schedule button{font-size:13px;grid-template-columns:65px minmax(0,1fr) 63px}}

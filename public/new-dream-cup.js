@@ -6,7 +6,7 @@
     [21,1,'B조 1경기','17:00','신세계','JMT'],
     [22,1,'A조 1경기','19:00','소병대','와플대'],
     [23,1,'B조 2경기','19:00','DM','씨나인'],
-    [28,1,'A조 최종전','19:00','마법대','A조 1경기 승자'],
+    [28,1,'A조 최종전','19:00','마범대','A조 1경기 승자'],
     [29,1,'B조 최종전','19:00','B조 1경기 승자','B조 2경기 승자'],
     [30,2,'본선 조지명식','19:00'],
     ...[3,4,5,6,8,9,10,12,15,16].map((day,i) =>
@@ -48,7 +48,7 @@ let phase=selected.stage||1;
    const group=(title,body)=>`<div class="group"><h3>${title}</h3>${body}</div>`;
    const ids=phase===1?[1,2,3,4,5]:phase===2?[7,8,9,10,11,12,13,14,15,16]:[17,18,19];
    let html='';
-   if(phase===1)html=group('A조',top('본선 진출',4)+card(4)+branch('<div class="free">마법대<small>투표 5위 · 부전승</small></div>',card(2)))+group('B조',top('본선 진출',5)+card(5)+branch(card(1),card(3)));
+   if(phase===1)html=group('A조',top('본선 진출',4)+card(4)+branch('<div class="free">마범대<small>투표 5위 · 부전승</small></div>',card(2)))+group('B조',top('본선 진출',5)+card(5)+branch(card(1),card(3)));
    if(phase===2)html=[0,1].map(i=>group(i?'B조':'A조',`<div class="duo">${top('4강 진출 · 승자전',11+i)}${top('4강 진출 · 최종전',15+i)}</div>`+`<div class="duo">${card(11+i)}${card(15+i)}</div><div class="cross">승자전 패자 ＋ 패자전 승자 → 최종전</div><div class="duo">${card(7+i)}${card(9+i)}</div><div class="cross">두 경기 승자 → 승자전　·　패자 → 패자전</div>${card(13+i)}`)).join('');
    if(phase===3)html=group('4강 · 결승',top('우승',19)+card(19)+branch(card(17),card(18)));
    $('board').innerHTML=`<div class="switch">${[1,2,3].map(i=>`<button data-phase="${i}" aria-pressed="${phase===i}">${['','와일드카드','본선 조별전','4강 · 결승'][i]}</button>`).join('')}</div><div class="arena ${phase===3?'single':''}">${html}</div><div class="dates">${ids.map(id=>`<button data-game="${id}" aria-pressed="${id===idOf()}"><small>${games[id].label} ${games[id].time}</small><b>${games[id].title}</b>${pair(id).join(' vs ')}</button>`).join('')}</div>`;
@@ -59,6 +59,12 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
  const btn=(act,title,cl='')=>`<button type="button" class="${cl}" data-do="${act}">${title}</button>`;
  const first=sets.map(([tier,a,x,y,b,map])=>({tier,a,x,y,b,map}));
  const links={4:[0,2],5:[1,3],11:[7,9],12:[8,10],13:[-7,-9],14:[-8,-10],15:[-11,13],16:[-12,14],19:[17,18]};
+ const groupDraw={
+   7:['JSA','뉴캣슬'],
+   8:['케이대','신세계'],
+   9:['캄몬스타즈','더블비'],
+   10:['마범대','드림즈']
+ };
  const manual=[7,8,9,10,17,18];
  const events=[0,6];
  let state={rev:0,rows:{}},admin=false,editing=false,photo,busy=false,previewURL,playerURL;
@@ -66,7 +72,8 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
  const name=(id,i)=>{
    const src=links[id]?.[i],g=games[id];
    if(src) return result(Math.abs(src),src<0);
-   return (manual.includes(id)?row(id).teams?.[i]:i?g.right:g.left)||'';
+   const team=manual.includes(id)?row(id).teams?.[i]||groupDraw[id]?.[i]:i?g.right:g.left;
+   return team==='마법대'?'마범대':team||'';
  };
  const result=(id,loser=false)=>row(id).done?name(id,loser?2-row(id).done:row(id).done-1):'';
  const label=(id,i)=>{
@@ -93,7 +100,7 @@ let pendingFinish=false,csrf='',online=false;
  function followDate(){
    const date=koreaDate();
    if(date===today||editing||busy||$('decision')?.querySelector('button'))return;
-   today=date;
+   today=date;if(hub)resetFind();
    selected=matchFor(today);
    phase=selected.stage;
    if(filter&&filter!==phase)filter=0;
@@ -176,6 +183,7 @@ let pendingFinish=false,csrf='',online=false;
 
  function schedule(){
    $('filters').innerHTML=stages.map((s,i)=>`<button data-stage="${i}" aria-pressed="${filter===i}">${s}</button>`).join('');
+   if(hub){renderDays();return}
    $('schedule').innerHTML=games.filter(g=>!filter||filter===g.stage).map(g=>{
      const id=g.id,r=row(id),has=dataReady(id)||g.stage===1;
      return `<button data-game="${id}" aria-pressed="${g===selected}"><span>${g.label}<small>${g.time||'~ 12/14 (월)'}</small></span><span><small>${g.round} ${has?g.title:''}</small>${has?pair(id).join(' vs '):g.title}</span><b>${r.done?'종료':r.sets.length?'등록':g.date===today?'오늘':'›'}</b></button>`;
@@ -318,7 +326,7 @@ const modes={normal:'일반 경기',pending:'핀볼 전환 검토 중',pin:'핀�
    previewURL=blob instanceof Blob?URL.createObjectURL(blob):blob?photoURL(idOf(),blob):null;
    return blob?`<a class="photo" href="${previewURL}" target="_blank" rel="noopener"><img src="${previewURL}" alt="엔트리 원본">사진 크게 보기 ↗</a>`:'';
  }
- function render(){draw();
+ function render(){if(!hub)draw();pageTools();
    const id=idOf(),r=row(id),g=selected,[a,b]=pair(id),[l,h]=score(r),event=events.includes(id);
    schedule();
    $('mode').textContent=admin?'방문자 화면 보기':'관리자 로그인';
@@ -328,13 +336,14 @@ const modes={normal:'일반 경기',pending:'핀볼 전환 검토 중',pin:'핀�
    for(const b of $('views').children)b.setAttribute('aria-pressed',b.dataset.view===view);
    const next=Object.keys(links).filter(k=>links[k].includes(id)||links[k].includes(-id));
    let body='';
-   if(false){}
+   if(hub&&view==='path')body=pathView(id);
    else if(event)body=`<p class="notice">${id?'와일드카드 진출 팀　'+esc(result(4)||'A조 미정')+' · '+esc(result(5)||'B조 미정'):'투표 및 참가공지 기간은 12월 12일부터 14일까지입니다.'}</p>`;
    else{
      if(admin)body=`<div class="tools">${r.done?btn('reopen','결과 수정'):dataReady(id)||manual.includes(id)?btn('edit',r.sets.length||r.photo?'엔트리 수정':'엔트리 등록','primary'):''}${!r.done&&r.sets.length?btn('finish','경기 종료 · 결과 확정','finish'):''}</div>`;
      if(r.done)body+=`<div class="routes" role="status">${next.map(k=>`<button data-game="${k}">${prefix(k)}${games[k].title} · ${pair(k).join(' vs ')} →</button>`).join('')}${[4,5].includes(id)?'본선 진출 · 조지명식에서 배정':id===19?'우승　'+esc(result(id)):''}</div>`;
      else if(admin&&r.sets.length)body+='<p class="tip">이긴 선수 이름을 누르세요. 다시 누르면 취소됩니다. 경기 종료를 확정하면 다음 대진에 반영됩니다.</p>';
      body+='<div id="decision" role="status"></div>'+photoLink(r.photo)+entry(id,r);
+     if(hub&&!r.sets.length&&links[id])body+=pathView(id);
    }
    $('content').innerHTML=body;
    fillEntryPhotos();
@@ -768,16 +777,20 @@ let scanRun=0;
    const b=e.target.closest('button');if(!b)return;
    if(busy){if(b.dataset.do==='finish')pendingFinish=true;return}
    if(b.dataset.do)return act(b.dataset.do);
-   if(!b.matches('[data-game],[data-stage],[data-phase],[data-view],#mode'))return;
+   if(b.dataset.hub==='clear'){resetFind();schedule();return}
+   if(!b.matches('[data-hub],[data-game],[data-stage],[data-phase],[data-view],#mode'))return;
    if(b.dataset.phase){phase=+b.dataset.phase;draw();return} if(editing&&!confirm('저장하지 않은 내용을 취소하고 이동할까요?'))return;
    editing=false;
    const d=b.dataset;
+   if(d.hub==='now'){resetFind();selected=matchFor(today);phase=selected.stage;view='entry';render();scrollMatch();return}
    if(b.id==='mode')return switchMode();
    if(d.game!=null){
      selected=games[+d.game];phase=selected.stage||1;if(filter&&selected.stage!==filter)filter=selected.stage;
      view='entry';
    }
-   if(d.stage!=null){filter=+d.stage;if(filter)phase=filter;if(filter&&filter!==selected.stage){selected=games.find(g=>g.stage===filter);view='entry'}}
+   if(d.stage!=null){filter=+d.stage;if(filter)phase=filter;if(filter&&filter!==selected.stage){selected=(hub&&filtered()[0]?.g)||games.find(g=>g.stage===filter);view='entry'}}
+   if(hub&&d.game!=null&&!filtered().some(o=>o.g===selected))resetFind();
+   if(hub&&d.view==='tree'){location.href=pageLink(false,idOf());return}
    if(d.view==='tree'){phase=selected.stage||1;draw();$('board').scrollIntoView();return} if(d.view)view=d.view;
    render();
    if(d.game!=null)scrollMatch();
@@ -785,6 +798,108 @@ let scanRun=0;
  window.addEventListener('beforeunload',e=>{if(editing||busy){e.preventDefault();e.returnValue=''}});
  const list=(id,items)=>`<datalist id="${id}">${items.map(v=>`<option value="${esc(v)}"></option>`).join('')}</datalist>`;
  $('dream').insertAdjacentHTML('beforeend',list('people',Object.keys(roster).sort())+list('maps',['라데온','어센션','마리골드','녹아웃'])+list('teams',[])+list('tiers',[1,2,3,4,5,6,7,8,9]));
+  const query=new URLSearchParams(location.search);
+  const hub=query.get('view')==='matches';
+  if(query.has('game')&&games[Number(query.get('game'))])selected=games[Number(query.get('game'))];
+  phase=selected.stage||1;
+  const pageLink=(daily,id)=>'?view='+(daily?'matches':'bracket')+'&game='+id;
+  const tab=document.createElement('div');
+  tab.className='cupPages';
+  $('board').before(tab);
+  let lookup='',category='all';
+
+  function exceptions(s){
+    const m=effective(s),items=[];
+    if(s.mode&&s.mode!=='normal')items.push(modes[s.mode]);
+    if(s.outA||s.outB||m.outA||m.outB)items.push('불참');
+    if([m.a,m.b].some(v=>['부전승','부전패'].includes(v)))items.push('부전승');
+    if(!m.a&&!m.b&&(!s.mode||s.mode==='normal'))items.push('추첨');
+    return items;
+  }
+  function info(g){
+    const r=row(g.id),changes=r.sets.flatMap(exceptions),pts=score(r);
+    const ready=r.sets.filter(playable).length;
+    const status=events.includes(g.id)?'행사':r.done?'종료':pts.some(Boolean)?'결과 입력 중':!dataReady(g.id)?'대진 미정':ready?'엔트리 등록':r.photo?'사진 등록':'등록 대기';
+    const key=[g.label,g.title,g.round,...pair(g.id),...changes,...r.sets.flatMap(s=>[s.a,s.b,s.map,s.pin?.a,s.pin?.b,s.pin?.map])].join(' ').toLowerCase().replace(/\s/g,'');
+    return {g,r,changes,pts,ready,status,key};
+  }
+  function filtered(){
+    return games.filter(g=>!filter||filter===g.stage).map(info).filter(o=>{
+      if(!o.key.includes(lookup.toLowerCase().replace(/\s/g,'')))return false;
+      switch(category){
+        case 'waiting':return !o.r.done&&!o.ready&&!o.r.photo&&!events.includes(o.g.id);
+        case 'active':return !o.r.done&&(o.ready||o.r.photo);
+        case 'finished':return !!o.r.done;
+        case 'change':return o.changes.length;
+        default:return true;
+      }
+    });
+  }
+  function setupHub(){
+    if(!hub)return;
+    $('dream').classList.add('matchHub');
+    $('filters').insertAdjacentHTML('afterend',`<div class="finder"><input type="search" id="findMatch" aria-label="경기 검색" placeholder="팀 · 선수 · 맵 검색" maxlength="45"><select id="findState" aria-label="경기 상태"><option value="all">모든 상태</option><option value="waiting">등록 대기</option><option value="active">등록·진행</option><option value="finished">경기 종료</option><option value="change">변동·추첨</option></select></div><div id="resultCount" role="status"></div>`);
+    $('findMatch').oninput=e=>{lookup=e.target.value;renderDays()};
+    $('findState').onchange=e=>{category=e.target.value;renderDays()};
+    $('details').insertAdjacentHTML('afterbegin','<div id="stepDay"></div>');
+    $('views').children[1].insertAdjacentHTML('beforebegin','<button data-view="path">진출 경로</button>');
+    $('views').children[2].textContent='전체 대진표 ↗';
+    $('views').after(Object.assign(document.createElement('div'),{id:'dayMeta'}));
+    $('schedule').parentNode.querySelector('h2').textContent='경기 찾기';
+  }
+  function resetFind(){
+    filter=0;lookup='';category='all';
+    $('findMatch').value='';$('findState').value='all';
+  }
+  function renderDays(){
+    const rows=filtered(),list=$('schedule');
+    $('resultCount').innerHTML='총 '+rows.length+'건'+(filter||category!=='all'||lookup?'<button data-hub="clear">필터 초기화</button>':'');
+    list.innerHTML=rows.map(({g,r,pts,status,changes})=>{
+      const scoreLine=pts.some(Boolean)?pts.join(' : '):r.done?esc(result(g.id))+' 승':'';
+      return `<button data-game="${g.id}" aria-pressed="${selected===g}"><span>${g.label}${today===g.date?' <i>오늘</i>':''}<small>${g.time||'~ 12/14'}</small></span><span><small>${g.round} ${g.title}</small>${events.includes(g.id)?'일정 안내':pair(g.id).join(' vs ')}</span><b>${scoreLine||status}${scoreLine?'<small>'+status+'</small>':''}${changes.length?'<small class="changed">변동·추첨</small>':''}</b></button>`;
+    }).join('')||'<p class="notice">조건에 맞는 경기가 없습니다.</p>';
+    const cur=list.querySelector('[aria-pressed=true]');
+    if(cur)list.scrollTop=cur.offsetTop-(list.clientHeight-cur.offsetHeight)/2;
+  }
+  function pageTools(){
+    tab.innerHTML=`<a href="${pageLink(false,idOf())}" ${hub?'':'aria-current="page"'}>전체 대진표</a><a href="${pageLink(true,idOf())}" ${hub?'aria-current="page"':''}>경기별 보기</a>`;
+    if(!hub)return;
+    const id=idOf(),{r,changes,pts,ready,status}=info(selected);
+    const previous=games[id-1],next=games[id+1];
+    const link=(g,dir)=>g?`<button data-game="${g.id}">${dir?'':'‹ '}${g.label}${dir?' ›':''}</button>`:'<span></span>';
+    $('stepDay').innerHTML=link(previous,false)+'<button data-hub="now">'+(matchFor(today).date===today?'오늘 경기':today>games.at(-1).date?'결승전':'다가오는 경기')+'</button>'+link(next,true);
+    const badges=[status];
+    if(ready)badges.push('대진 '+ready+'개');
+    if(pts.some(Boolean))badges.push('결과 '+(pts[0]+pts[1])+'개');
+    if(!r.done&&r.sets.some(s=>playable(s)&&!s.slot))badges.push('순서 미정');
+    $('dayMeta').innerHTML=events.includes(id)?'':badges.map(v=>'<span>'+v+'</span>').join('')+[...new Set(changes)].map(v=>'<span class="changed">'+esc(v)+'</span>').join('');
+    if(selected===matchFor(today)&&query.has('game')&&location.protocol.startsWith('http')){
+      query.delete('game');history.replaceState(null,'','?'+query);
+    }
+    if(location.protocol.startsWith('http')&&(query.has('game')||selected!==matchFor(today))&&query.get('game')!==String(id)){
+      query.set('game',id);history.replaceState(null,'','?'+query);
+    }
+  }
+  function pathView(id){
+    const item=(k,caption)=>`<button data-game="${k}"><small>${caption} · ${games[k].label} ${games[k].time}</small><strong>${games[k].round} ${games[k].title}</strong>${events.includes(k)?'':pair(k).join(' vs ')} <b>›</b></button>`;
+    let before='',after='';
+    for(const [side,n] of (links[id]||[]).entries()){
+      before+=n?item(Math.abs(n),n>0?'승자 진출':'패자 진출'):'<p>마범대 · A조 부전승</p>';
+    }
+    if(id===6)before=[4,5].map(j=>item(j,'본선 진출 · '+esc(result(j)||'미정'))).join('');
+    if([7,8,9,10].includes(id))before=item(6,'조지명식에서 대진 결정');
+    if([17,18].includes(id))before=[11,12,15,16].map(j=>item(j,'4강 진출 · '+esc(result(j)||'미정'))).join('');
+    if(id)for(const [key,src] of Object.entries(links)){
+      if(src.includes(id)||src.includes(-id))after+=item(+key,src.includes(id)?'승자 진출':'패자 진출');
+    }
+    if([4,5].includes(id))after=item(6,'승자 본선 진출');
+    if([11,12,15,16].includes(id))after+='<p>승자는 4강에 진출합니다. 대진은 확정 후 표시됩니다.</p>'+[17,18].map(k=>item(k,'4강')).join('');
+    if(id===6)after=[7,8,9,10].map(k=>item(k,'본선')).join('');
+    if(!id)after=[1,2,3].map(k=>item(k,'와일드카드')).join('');
+    if(id===19)after='<p>우승 · '+esc(result(id)||'미정')+'</p>';
+    return '<div class="cupPath">'+(before?'<h3>이전 단계</h3>'+before:'')+'<h3>'+(id===19?'최종 결과':'다음 단계')+'</h3>'+after+'</div>';
+  }
+  setupHub();
  load();
 
 
