@@ -89,7 +89,20 @@ const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
  function status(message){$('status').textContent=message}
 let pendingFinish=false,csrf='',online=false;
  const endpoint='/api/new-dream-cup';
- const photoURL=(id,rev)=>endpoint+'?photo='+id+'&v='+rev;
+ const mainPhoto='./cup-main-a1.webp';
+ // Announcement columns are not fixed set numbers. The upper row is 뉴캣슬.
+ const mainCards=[
+  [3,'최도랑 P',2,2,'소심 T','어센션'],
+  [5,'진유성 P',30,21,'2라니 Z','녹아웃'],
+  [6,'막내현진 P',8,7,'려원 T','마리골드'],
+  [6,'퀸주 Z',0,2,'면추가 Z','라데온'],
+  [7,'밍또얌 T',10,12,'모비 P','라데온'],
+  [7,'냥냥코기 Z',6,8,'정다닝 T','마리골드'],
+  [8,'유즈 Z',2,9,'가영 T','녹아웃'],
+  [8,'단솔 P',9,13,'김바다 Z','어센션']
+ ];
+ const mainX=i=>170+225*i+(i>=4?1:0);
+ const photoURL=(id,rev)=>rev===mainPhoto?mainPhoto:endpoint+'?photo='+id+'&v='+rev;
  async function request(path,options={}){
    const res=await fetch(path,{cache:'no-store',...options});
    if(res.status===204)return null;
@@ -191,7 +204,18 @@ let pendingFinish=false,csrf='',online=false;
    if(cur&&(cur.offsetTop<list.scrollTop||cur.offsetTop+cur.offsetHeight>list.scrollTop+list.clientHeight))list.scrollTop=cur.offsetTop-70;
  }
  // B조 2경기 공지 상단은 씨나인, 사이트 왼쪽 팀은 DM이다.
- function reverseCardRows(id){return id===3&&name(id,0)==='DM'&&name(id,1)==='씨나인'}
+ function isMainGraphic(ctx){
+   let hits=0;
+   for(let i=0;i<8;i++){
+     const x=mainX(i);
+     const blue=ctx.getImageData(x-45,436,90,1).data,red=ctx.getImageData(x-45,756,90,1).data;
+     let n=0;
+     for(let j=0;j<blue.length;j+=4)if(blue[j+2]>blue[j]+12&&red[j]>red[j+2]+12)n++;
+     if(n>19)hits++;
+   }
+   return hits>=6;
+ }
+ function reverseCardRows(id){return id===7&&name(id,0)==='JSA'&&name(id,1)==='뉴캣슬'||id===3&&name(id,0)==='DM'&&name(id,1)==='씨나인'}
  function fillEntryPhotos(){
    const root=$('content'),source=root.querySelector('.photo img');
    if(!source||!root.querySelector('[data-card]'))return;
@@ -210,14 +234,15 @@ let pendingFinish=false,csrf='',online=false;
        }
        return dark>650&&white>30;
      };
-     const tiles=Array.from({length:8},(_,i)=>204+i*216+(i>4?1:0));
-     if(tiles.filter(x=>plate(x,376)&&plate(x,652)).length<7)return;
+     const main=isMainGraphic(ctx);
+     const tiles=Array.from({length:8},(_,i)=>main?mainX(i):204+i*216+(i>4?1:0));
+     if(!main&&tiles.filter(x=>plate(x,376)&&plate(x,652)).length<7)return;
      for(const el of root.querySelectorAll('[data-card]')){
-       const card=Number(el.dataset.card),x=tiles[card>>1],offset=276*(card%2);
-       if(!x||!plate(x,376+offset))continue;
+       const card=Number(el.dataset.card),x=tiles[card>>1],offset=(main?320:276)*(card%2);
+       if(!x||!main&&!plate(x,376+offset))continue;
        const tile=document.createElement('canvas');tile.width=tile.height=72;
        const c=tile.getContext('2d');c.imageSmoothingQuality='high';
-       c.drawImage(canvas,x-60,214+offset,120,120,0,0,72,72);
+       c.drawImage(canvas,x-(main?72:60),(main?248:214)+offset,main?144:120,main?144:120,0,0,72,72);
        const img=new Image();img.alt='';img.className='avatar';img.src=tile.toDataURL('image/webp',.88);
        el.replaceWith(img);
      }
@@ -240,6 +265,15 @@ const modes={normal:'일반 경기',pending:'핀볼 전환 검토 중',pin:'핀�
  }
  function row(id){
    const r=state.rows[id]??(id===1?{sets:first}:{sets:[]});
+   if(id===7){
+     const teams=r.teams||groupDraw[7];
+     if(!teams.includes('JSA')||!teams.includes('뉴캣슬'))return r;
+     const reverse=teams[0]==='JSA';
+     const sets=mainCards.map(([tier,a,x,y,b,map])=>reverse?{tier,a:b,b:a,x:y,y:x,map}:{tier,a,b,x,y,map});
+     const empty=!r.done&&!r.sets.some(v=>v.a||v.b||v.win||v.outA||v.outB||v.pin||v.mode&&v.mode!=='normal'||v.map||v.tier||v.x!=null||v.y!=null);
+     if(empty&&r.sets.length<=8&&!r.photo)return {...r,teams,photo:r.photo||mainPhoto,sets:sets.map((v,i)=>({...r.sets[i],...v}))};
+     return r.photo||!r.sets.some((v,i)=>v.a===sets[i]?.a&&v.b===sets[i]?.b)?r:{...r,photo:mainPhoto};
+   }
    if(id!==1)return r;
    return {...r,sets:r.sets.map(s=>{
      if(s.mode!=null||split(s.a)[0]!=='또봉순')return s;
@@ -428,7 +462,7 @@ const maps=['라데온','녹아웃','애티튜드','폴리포이드','오디세�
      let l=w,r=-1,t=h,b=-1,count=0;
      for(let j=0;j<h;j++)for(let i=0;i<w;i++){
        const n=j*w+i,k=n*4;
-       const intensity=dark?Math.min(255,(165-data[k+1])*2.7):Math.min(255,(Math.min(data[k],data[k+1])-135)*2.6);
+       const intensity=dark==='color'?Math.min(255,(Math.max(data[k],data[k+2])-86)*2.3):dark?Math.min(255,(165-data[k+1])*2.7):Math.min(255,(Math.min(data[k],data[k+1])-135)*2.6);
        if(intensity<=0)continue;
        pixels[n]=intensity;
        if(intensity<90)continue;
@@ -506,11 +540,11 @@ const maps=['라데온','녹아웃','애티튜드','폴리포이드','오디세�
      for(let i=0;i<560;i++){const v=g.vec[i]-h.vec[i];d+=v*v}
      return d/560+Math.abs(Math.log(g.ratio/h.ratio))*.055;
    }
-   function readPlayer(ctx,x,y,ink,tier,old){
+   function readPlayer(ctx,x,y,ink,tier,old,half=45){
      if(!ink||ink.width<28||ink.height<10||old.error<.022)return old;
      const count=Math.round((ink.width-15)/16);
      if(count<1||count>5)return old;
-     const start=x-45+ink.left,end=start+ink.width;
+     const start=x-half+ink.left,end=start+ink.width;
      const tail=glyph(ctx,end-13,y,14,24);
      const cost=(g,ch)=>Math.min(1,...letter(ch).map(h=>distance(g,h)));
      const races=['P','Z','T'].map(r=>[r,cost(tail,r)]).sort((a,b)=>a[1]-b[1]);
@@ -538,11 +572,47 @@ const maps=['라데온','녹아웃','애티튜드','폴리포이드','오디세�
    }
 
 
+   function mainFields(ctx,i){
+     const x=mainX(i);
+     return {tier:glyph(ctx,x-40,184,80,25,'color'),a:glyph(ctx,x-51,425,102,25),b:glyph(ctx,x-51,745,102,25),
+       x:glyph(ctx,x-70,494,51,29,'color'),y:glyph(ctx,x+19,494,51,29,'color'),
+       vs:glyph(ctx,x-17,494,34,29),map:glyph(ctx,x-43,809,86,28)};
+   }
+   let mainReady;
+   async function readMain(ctx){
+     init();
+     if(!mainReady)mainReady=(async()=>{
+       const res=await fetch(mainPhoto);
+       if(!res.ok)throw Error('본선 인식용 사진을 불러오지 못했습니다.');
+       const ref=await createImageBitmap(await res.blob()),sample=surface(1920,1080);
+       sample.drawImage(ref,0,0,1920,1080);ref.close();
+       mainCards.forEach(([tier,a,x,y,b,map],i)=>{
+         const g=mainFields(sample,i);
+         for(const [k,v] of Object.entries({tier:tier+' TIER',a,b,x:String(x),y:String(y),map,vs:'VS'}))
+           add('main'+({a:'name',b:'name',x:'score',y:'score'}[k]||k),v,g[k]);
+       });
+     })().catch(e=>{mainReady=null;throw e});
+     await mainReady;
+     const rows=Array.from({length:8},(_,i)=>{
+       const fields=mainFields(ctx,i),r={};
+       for(const [k,g] of Object.entries(fields)){
+         const kind=({a:'name',b:'name',x:'score',y:'score'}[k]||k);
+         let hit=guess('main'+kind,g);
+         if(hit.error>.055)hit=guess(kind,g);
+         r[k]=hit;
+       }
+       for(const k of ['a','b'])if(r[k].error>.055)r[k]=readPlayer(ctx,mainX(i),k==='a'?425:745,fields[k],r.tier.value.split(' ')[0],r[k],51);
+       return r;
+     });
+     if(rows.filter(r=>r.vs.error<.21).length<5)throw Error('본선 대진표의 VS 위치를 확인할 수 없습니다.');
+     return rows;
+   }
    async function read(blob){
      const image=await createImageBitmap(blob);
      if(Math.abs(image.width/image.height-16/9)>.065||image.width<920){image.close();throw Error('가로 920px 이상인 16:9 전체 엔트리 사진을 선택하세요.')}
      const ctx=surface(1920,1080);
      ctx.drawImage(image,0,0,1920,1080);image.close();
+     if(isMainGraphic(ctx))return readMain(ctx);
      const columns=Array.from({length:8},(_,i)=>{
        const x=204+216*i+(i>4?1:0);
        return {
@@ -650,7 +720,7 @@ let scanRun=0;
          const note=protectedRow(i)?'변경 대진 보호':locked?(stale||!f.a||!f.b?'직접 입력':'승자 지정됨'):conflict?'기존 값 변경':!f.a||!f.b?'일부 인식':v.check?'확인 필요':'';
          return `<label class="readrow ${note?'warn':''}"><input type="checkbox" data-index="${i}" ${locked?'disabled':note?'':'checked'}><b>${i+1}대진</b><span>${esc(f.a||'?')} ${f.ar}　${f.x||'?'} : ${f.y||'?'}　${esc(f.b||'?')} ${f.br}<small>${esc(f.tier||'?')}티어 · ${esc(f.map||'맵 미확인')}</small></span><small>${note}</small></label>`;
        }).join('');
-       host.innerHTML=`<strong>사진 인식 결과</strong><p>${reverse?"사진 위 씨나인 · 아래 DM → 화면 왼쪽 DM · 오른쪽 씨나인":"사진 위 "+label(idOf(),0)+" · 아래 "+label(idOf(),1)}. 선수와 전적을 확인한 뒤 반영하세요.</p>${table}<div class="tools"><button type="button" id="applyRead" class="primary">선택한 대진 반영</button><button type="button" id="skipRead">사진만 첨부</button></div><small id="readMsg" role="status"></small>`;
+       host.innerHTML=`<strong>사진 인식 결과</strong><p>${reverse?"사진 위 "+label(idOf(),1)+" · 아래 "+label(idOf(),0)+" → 화면 왼쪽 "+label(idOf(),0)+" · 오른쪽 "+label(idOf(),1):"사진 위 "+label(idOf(),0)+" · 아래 "+label(idOf(),1)}. 선수와 전적을 확인한 뒤 반영하세요.</p>${table}<div class="tools"><button type="button" id="applyRead" class="primary">선택한 대진 반영</button><button type="button" id="skipRead">사진만 첨부</button></div><small id="readMsg" role="status"></small>`;
        const dismiss=msg=>{host.innerHTML=`<strong>${msg}</strong> <button type="button" id="again">다시 인식</button>`;$('again').onclick=recognize};
        $('skipRead').onclick=()=>dismiss('사진만 첨부합니다. 저장을 눌러 주세요.');
        $('applyRead').onclick=()=>{
